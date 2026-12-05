@@ -34,6 +34,8 @@ from yubi_valuation.uncertainty.mondrian import MondrianConformal, predict_mondr
 from yubi_valuation.uncertainty.price_interval import coverage_mask
 
 NOMINAL_LEVELS = (0.50, 0.80, 0.90, 0.95)
+MIN_COVERAGE_N = 30
+INSUFFICIENT_SAMPLE = "insufficient sample"
 
 
 def empirical_coverage(
@@ -41,14 +43,32 @@ def empirical_coverage(
     lower: npt.NDArray[np.floating],
     upper: npt.NDArray[np.floating],
 ) -> float:
-    """Fraction of finite rows whose true value falls inside ``[lower, upper]``."""
+    """Fraction of rows whose true value falls inside ``[lower, upper]``.
+
+    Rows with a NaN bound are skipped. Infinite bounds are valid intervals (ACI emits the
+    whole real line when its level drops to zero) and count as covered; dropping them would
+    hide exactly the rows where the method gave up. See :func:`share_infinite`.
+    """
     y = np.asarray(y_true, dtype=float)
     lo = np.asarray(lower, dtype=float)
     hi = np.asarray(upper, dtype=float)
-    ok = np.isfinite(y) & np.isfinite(lo) & np.isfinite(hi)
+    ok = np.isfinite(y) & ~np.isnan(lo) & ~np.isnan(hi)
     if not ok.any():
         return float("nan")
     return float(np.mean((y[ok] >= lo[ok]) & (y[ok] <= hi[ok])))
+
+
+def share_infinite(
+    lower: npt.NDArray[np.floating],
+    upper: npt.NDArray[np.floating],
+) -> float:
+    """Share of non-NaN intervals with an infinite bound (uninformative intervals)."""
+    lo = np.asarray(lower, dtype=float)
+    hi = np.asarray(upper, dtype=float)
+    ok = ~np.isnan(lo) & ~np.isnan(hi)
+    if not ok.any():
+        return float("nan")
+    return float(np.mean(np.isinf(lo[ok]) | np.isinf(hi[ok])))
 
 
 def mean_width(
@@ -71,13 +91,13 @@ def winkler_score(
     *,
     alpha: float,
 ) -> float:
-    """Mean Winkler interval score at miscoverage ``alpha``."""
+    """Mean Winkler interval score at miscoverage ``alpha`` (``inf`` if any width is)."""
     if not 0.0 < alpha < 1.0:
         raise ValueError(f"alpha must be in (0, 1), got {alpha}")
     y = np.asarray(y_true, dtype=float)
     lo = np.asarray(lower, dtype=float)
     hi = np.asarray(upper, dtype=float)
-    ok = np.isfinite(y) & np.isfinite(lo) & np.isfinite(hi)
+    ok = np.isfinite(y) & ~np.isnan(lo) & ~np.isnan(hi)
     if not ok.any():
         return float("nan")
     y, lo, hi = y[ok], lo[ok], hi[ok]
@@ -142,21 +162,27 @@ def summarise_intervals(
                     "winkler": np.nan,
                     "pinball": np.nan,
                     "alpha": alpha,
+                    "coverage_status": INSUFFICIENT_SAMPLE,
                 }
             )
             return
         yt = np.asarray(y_true, dtype=float)[mask]
         lo = np.asarray(lower, dtype=float)[mask]
         hi = np.asarray(upper, dtype=float)[mask]
+        n = int(np.isfinite(yt).sum())
+        cov = empirical_coverage(yt, lo, hi)
+        status = "ok" if n >= MIN_COVERAGE_N else INSUFFICIENT_SAMPLE
         rows.append(
             {
                 "group": label,
-                "n": int(np.isfinite(yt).sum()),
-                "coverage": empirical_coverage(yt, lo, hi),
+                "n": n,
+                "coverage": cov if status == "ok" else np.nan,
+                "coverage_raw": cov,
                 "mean_width_pct": mean_width(lo, hi),
                 "winkler": winkler_score(yt, lo, hi, alpha=alpha),
                 "pinball": interval_pinball(yt, lo, hi, alpha=alpha),
                 "alpha": alpha,
+                "coverage_status": status,
             }
         )
 

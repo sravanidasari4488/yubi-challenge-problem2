@@ -34,6 +34,8 @@ def test_panel_has_required_columns_and_target(sample_result: LoadResult) -> Non
         "years_since_issue",
         "last_yield_pct",
         "days_since_last_trade",
+        "days_since_last_yield",
+        "prior_trade_count",
         "n_trades_5d",
         "n_trades_10d",
         "n_trades_20d",

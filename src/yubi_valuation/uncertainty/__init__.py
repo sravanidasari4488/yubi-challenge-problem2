@@ -14,11 +14,13 @@ from yubi_valuation.uncertainty.mondrian import (
     predict_mondrian,
 )
 from yubi_valuation.uncertainty.price_interval import yield_interval_to_price
+from yubi_valuation.uncertainty.rolling import apply_rolling_path, window_scores
 
 __all__ = [
     "DEFAULT_ALPHA",
     "MIN_GROUP_SIZE",
     "apply_aci_path",
+    "apply_rolling_path",
     "conformal_quantile",
     "fit_mondrian",
     "init_aci",
@@ -26,5 +28,6 @@ __all__ = [
     "normalised_scores",
     "predict_interval",
     "predict_mondrian",
+    "window_scores",
     "yield_interval_to_price",
 ]

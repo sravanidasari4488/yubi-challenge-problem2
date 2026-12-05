@@ -67,6 +67,22 @@ Ratings are missing for most bonds (~57 % in the loaded window). The model is re
 | `last_trade_size` | `face_value_traded` of the most recent print before \(t\). |
 | `own_yield_vol_bps` | \(100 \cdot \operatorname{std}\) of past reported OTC yields (NaN if fewer than 2). |
 | `never_traded` | 1 if the bond has no print before \(t\). |
+| `days_since_last_yield` | Calendar days since the print behind `last_yield_pct`. Can exceed `days_since_last_trade` when the latest print was on the capital-market segment (no reported yield). NaN if no past yield. |
+| `prior_trade_count` | Sum of `num_trades` over every print of this bond before \(t\); 0 if never traded. |
+
+## Anchor (added at model time, `yubi_valuation.models.anchor`)
+
+These are not panel columns from `build_panel`; they are derived from as-of panel columns when the model is fitted or applied.
+
+| Column | Definition |
+|---|---|
+| `carry_anchor_pct` | \(y_b(d^\star) + (m_{t^-} - m_{d^\star})\): last reported yield moved by the market factor since that print. \(m_{d^\star}\) is `market_factor_pct` on the first valuation day after \(d^\star\) (at most \(t\)), so a previous-day print gets zero adjustment. NaN if the bond has no past yield. No cutoff on staleness. |
+| `anchor_yield_pct` | `carry_anchor_pct` when it exists, else the B3 matrix quote (cold start). The GBM predicts the target minus this. |
+| `anchor_type` | `carry` or `b3`. |
+| `staleness_days` | `days_since_last_yield` for carry-anchored rows, NaN otherwise. |
+| `anchor_minus_peer_bps` | \(100 \cdot\) (`anchor_yield_pct` − B3 quote of the bond's rating × tenor bucket). Zero for B3-anchored rows. |
+
+In the COLD-START regime every own-history column above (and `market_implied_*`, `yield_tier`, `coupon_frequency`, `liquidity_score`) is reset to its never-traded value by `eval.regimes.simulate_never_traded`, in training, calibration and prediction.
 
 ## Peers (rating-band × tenor, excluding self)
 

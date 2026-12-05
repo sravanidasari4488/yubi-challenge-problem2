@@ -1,1 +1,1 @@
-"""Tests for ``yubi_valuation.engine``."""
+"""Tests for the public valuation engine API."""

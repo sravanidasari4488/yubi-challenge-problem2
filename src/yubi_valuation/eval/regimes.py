@@ -17,7 +17,10 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
+
+from yubi_valuation.eval.metrics import liquidity_bucket
 
 REGIME_STALE = "stale"
 REGIME_COLD_START = "cold_start"
@@ -35,6 +38,47 @@ class RegimeMask:
     stale: pd.Series
     cold_start: pd.Series
     cold_start_isins: frozenset[str]
+
+
+def simulate_never_traded(frame: pd.DataFrame) -> pd.DataFrame:
+    """Return a copy in which every row looks like a bond with no trading history.
+
+    The cold-start regime withholds a bond's prints from the baselines (B1 abstains). The
+    model must be blind to the same information, so every column derived from the bond's
+    own past prints is reset to its never-traded value: no last yield, no carry anchor,
+    zero counts, zero liquidity, tier B, and the coupon frequency flagged as uncertain.
+    ``market_implied_*`` is blanked too because its first choice is the bond's own spread.
+    Peer, issuer, static and market columns are kept (they already exclude own prints).
+    """
+    out = frame.copy()
+    blank = (
+        "last_yield_pct",
+        "days_since_last_trade",
+        "days_since_last_yield",
+        "last_trade_size",
+        "own_yield_vol_bps",
+        "spread_to_benchmark_bps",
+        "spread_to_rating_curve_bps",
+        "market_implied_spread_bps",
+        "market_implied_credit_tier",
+        "coupon_frequency",
+        "carry_anchor_pct",
+    )
+    zero = ("n_trades_5d", "n_trades_10d", "n_trades_20d", "prior_trade_count", "liquidity_score")
+    for col in blank:
+        if col in out.columns:
+            out[col] = np.nan
+    for col in zero:
+        if col in out.columns:
+            out[col] = 0.0
+    out["never_traded"] = np.int8(1)
+    if "yield_tier" in out.columns:
+        out["yield_tier"] = "B"
+    if "wider_uncertainty" in out.columns:
+        out["wider_uncertainty"] = True
+    if "liquidity_bucket" in out.columns:
+        out["liquidity_bucket"] = liquidity_bucket(out["liquidity_score"])
+    return out
 
 
 def _bucket(isin: str, modulus: int) -> int:

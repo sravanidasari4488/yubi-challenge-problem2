@@ -146,3 +146,175 @@ lag T+0 versus T+1 is statistically tied in the data.
 - Issuer-peer *imputed* ratings in the master are not copied into `rating_notch`; they appear
   only via `issuer_rating_notch` / market-implied tier so the model can tell observation from
   imputation.
+
+## Model + uncertainty redesign (post run 1)
+
+Mistakes Cursor made in this step (caught and fixed before / during the redesign):
+
+### 1. ACI update direction was documented backwards (run 1)
+
+- **Symptom:** An early unit test expected `alpha_t` to *rise* after misses.
+- **Root cause:** Confusion between miscoverage `alpha` and interval width. Larger
+  `alpha` shrinks the conformal quantile rank `ceil((n+1)(1-alpha))`, so misses must
+  *lower* `alpha_t` to widen intervals.
+- **Fix:** Corrected the ACI module docstring and the unit test. Formula unchanged:
+  `alpha_{t+1} = alpha_t + gamma (alpha - err_t)`.
+
+### 2. ACI / rolling conformal used same-day labels (run 1 ? fixed here)
+
+- **Symptom:** Online ACI updated `alpha_t` after every *row*, so later bonds on day
+  `t` saw earlier same-day coverage errors. That violates "labels strictly before the
+  valuation day".
+- **Root cause:** Row-wise online update without a calendar-day buffer.
+- **Fix:** Both ACI and rolling conformal now buffer label feedback until the valuation
+  day ends. `tests/uncertainty/test_causal_conformal.py` proves windows and consumed
+  days never include the current valuation day.
+
+### 3. Residualising against B3 lost to B1 on STALE (run 1 finding, not a code bug)
+
+- **Symptom:** `GBM_residual` MAE 66 bps vs B1 48 bps on STALE all-supported.
+- **Root cause:** Design choice, not a leak. When a recent print exists, carry-forward is
+  a strong baseline; a B3 residual model does not automatically beat it.
+- **Fix (this step):** Anchored residual  market-adjusted last yield within `N` days,
+  else B3  with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
+  `reports/model_vs_baselines_run1.md`.
+
+### 4. Liquidity coverage presented without a minimum-n rule (run 1)
+
+- **Symptom:** Low-liquidity buckets with `n` as small as 8 were shown as calibrated
+  coverage evidence.
+- **Fix:** `MIN_COVERAGE_N = 30`; smaller buckets are labelled `insufficient sample`
+  and their coverage is not reported as evidence.
+
+### 5. Sigma training crashed on NaN OOF residuals (run 1)
+
+- **Symptom:** `ValueError: Input y contains NaN` when fitting the sigma LightGBM.
+- **Root cause:** OOF absolute errors were passed through without a finite mask.
+- **Fix:** Fit sigma only on finite OOF `abs_err` rows.
+
+### 6. Staleness table initially omitted fresh (1-day) TEST prints
+
+- **Symptom:** TEST MAE-vs-staleness showed `1d` with `n=0`.
+- **Root cause:** The table was built only from STALE/COLD-START regime masks
+  (`days_since >= 3` for STALE), so fresh prints never entered the common-row set.
+- **Fix:** Score staleness on the full OTC TEST fold with ordinary B1 (no force-abstain).
+
+## Run 3: ACI fix, anchor without a cutoff, significance (after run 2)
+
+All numbers in this section are from pre-test folds (train + calibration days) or from
+`reports/model_vs_baselines.md` as written by the single run-3 pass over TEST.
+
+### 7. ACI stepped once per row, in a batch, and was clipped (bug, fixed)
+
+- **Symptom:** On pre-test folds ACI covered 56-65% at a 90% target, and gamma = 0.05 and
+  gamma = 0.10 gave the same coverage (0.565). Run 1 on TEST had shown about 89%.
+- **Diagnosis (old code, pre-test days only):** five origin days with 787 / 776 / 868 /
+  829 / 767 rows. The level `alpha_t` after each day was 0.0251, 0.9449, 0.0001, 0.9999,
+  0.0001 for gamma = 0.05 and 0.0501, 0.8899, 0.0001, 0.9999, 0.0001 for gamma = 0.10.
+  Per-day coverage for gamma = 0.05: 0.828, 0.966, 0.055, 0.994, 0.001.
+- **Root cause:** Entry 2 above moved the label feedback to the end of the day but kept
+  one `update` call per row. About 800 updates of size gamma were applied in one go, so
+  the effective step was about 800 x gamma. The level hit the clip bounds `1e-4` and
+  `1 - 1e-4` on alternate days: a day of near-total coverage, then a day of near-zero
+  coverage. Once both gammas saturate at the same bounds they give the same intervals.
+  Clipping also breaks the ACI guarantee, which needs an unbounded interval when the level
+  reaches zero.
+- **Checked and ruled out as the main cause:** the comparison seeded both methods with
+  in-sample scores. On the same days the 90th-percentile score was 1.706 in sample and
+  2.028 out of sample. That costs a few points of coverage, not thirty. The error
+  indicator and the sign of the update were correct.
+- **Why run 1 looked fine:** run 1 stepped after every row using same-day labels (entry
+  2). That is non-causal, but a per-row ACI over about a thousand rows is pulled to its
+  target by construction, so the 89% said little about calibration quality.
+- **Fix:** one step per valuation day on the day's miss rate; no clipping; level <= 0
+  gives the whole real line, level >= 1 an empty interval; coverage and Winkler now count
+  unbounded intervals instead of dropping them (`share_infinite` is reported).
+- **Tests:** `tests/uncertainty/test_adaptive.py` checks, on synthetic data whose scale
+  triples at a known day, that the long-run miss rate is within the theoretical bound
+  `(max(a1, 1 - a1) + gamma) / (gamma T)` of alpha for gamma in 0.01 / 0.05 / 0.10, that
+  static conformal misses more than 40% after the shift, that the level path does not
+  depend on rows per day, and that different gammas give different paths.
+- **What the redo shows:** with out-of-sample seed scores, static, ACI and rolling all
+  cover 0.899-0.909 over seven pre-test days. Seven daily steps cannot separate them; the
+  selected method (ACI, gamma = 0.10) is a tie-break, and the report says so.
+
+### 8. I first let the search pick gamma = 1.0 (caught before TEST)
+
+- **Symptom:** With daily steps I widened the gamma grid to include 0.3 and 1.0. The
+  pre-test rule (within 2 points of target, then lowest Winkler) picked gamma = 1.0 on a
+  Winkler margin of 2.998 vs 3.020.
+- **Problem:** with gamma above alpha / (1 - alpha) = 0.111, one day in which every bond
+  misses drives the level below zero and every interval is unbounded the next day. The
+  margin that selected it is noise.
+- **Fix:** gammas above alpha / (1 - alpha) stay in the table but are not selectable. This
+  rule was added after seeing the pre-test table and before TEST was read.
+
+### 9. Cold-start model could see the held-out bond's own history (leak, fixed)
+
+- **Symptom:** Runs 1 and 2 reported cold-start GBM MAE of 62.3 and 49.8 bps against
+  about 125 bps for B3.
+- **Root cause:** The held-out ISINs were removed from training rows and B1 was forced to
+  abstain, but the TEST rows of those bonds still carried `last_yield_pct`,
+  `days_since_last_trade`, trade counts, own volatility and the spreads derived from the
+  last yield. The model was given exactly the information the regime is meant to withhold.
+- **Fix:** `eval.regimes.simulate_never_traded` blanks every own-history input; the
+  cold-start model is trained, calibrated and applied on masked rows, so its anchor is
+  always B3. `tests/eval/test_design_search.py` proves that corrupting those inputs does
+  not change a cold-start prediction.
+- **Effect:** cold-start MAE in run 3 is 65.2 bps (all supported) against 125.2 bps for
+  B3. The run 1 and run 2 cold-start numbers should not be quoted.
+- **Still open:** cold-start intervals under-cover on TEST (0.851 at a 90% target, all
+  supported). Likely cause: the calibration bonds were also in the training rows. Not
+  fixed in this run.
+
+### 10. Market-factor adjustment was misaligned (bug, fixed) and is noisy (finding)
+
+- **Bug:** Run 2 looked up the factor at the last trade in a table keyed by valuation day,
+  which holds the factor of the *previous* trading day, and built that table from the
+  fitting rows only. The adjustment was off by one trading day, and missing for prints
+  that fell in the gap between fitting days and prediction days.
+- **Fix:** the factor at the last print is the as-of factor of the first valuation day
+  after it; the carry anchor is built once from the full as-of factor table and never
+  reads an entry dated after the valuation day (`tests/models/test_anchor.py`).
+- **Finding:** the adjustment itself hurts on stale bonds. Pre-test MAE at 4+ days: B1
+  49.5 bps, bare market-adjusted anchor 75.9 bps, model 57.0 bps. The factor is a
+  volume-weighted median over whichever high-grade bonds traded that day; its absolute
+  day-to-day change on TRAIN has median 10.2 bps and maximum 130.9 bps. I kept the
+  market-adjusted anchor because that was the instruction, and did not test an
+  unadjusted anchor.
+
+### 11. Run 2 read TEST twice and used hand-typed search tables (process error)
+
+- **What happened:** After the run-2 report was written, I refreshed its staleness table
+  with a separate inline script. That script scored the TEST fold a second time and put
+  the anchor-N and conformal search tables into the report from values typed out of the
+  first pass's printed output instead of recomputing them.
+- **Why it matters:** it breaks both "TEST is read once" and "numbers come from code". No
+  setting was chosen from the second read, but neither rule was followed.
+- **Run 3:** `model_report` read TEST once. Wording errors in the generated text (entry
+  13) were then corrected by fixing the renderer and re-rendering sections 4 to 6 from
+  the tables already in the report file, without loading TEST again. The numbers quoted
+  in those sentences are therefore the one-decimal values of the tables above them.
+
+### 12. LightGBM rejects monotone constraints with absolute-error loss
+
+- **Symptom:** `Cannot use monotone_constraints in regression_l1 objective`.
+- **Fix:** the robust-loss candidate is Huber, which accepts the constraints.
+
+### 13. Report sentence drew a conclusion the TEST table did not support
+
+- **Symptom:** The first run-3 text ended section 4 with "in the stale buckets above,
+  carry-forward B1 is the better point estimate", while on TEST the model was nominally
+  ahead in `4_10d` and neither stale difference was significant. It also did not say that
+  the cold-start intervals under-cover.
+- **Root cause:** the sentence was unconditional, and nothing checked coverage against
+  the target.
+- **Fix:** the verdict is built from both bootstrap tables (pre-test and TEST) and calls a
+  difference a win or a loss only when its interval excludes zero; a coverage check flags
+  every regime and scope that is more than 2 points off target.
+
+### 14. The STALE regime table still compares unequal row sets (open)
+
+- B1 is scored on 1,152 of the 1,165 STALE rows; the other 13 have no past reported
+  yield. The table shows `n` and `n_missing_pred`, and section 3 compares on common rows,
+  but the regime table itself is not like for like.

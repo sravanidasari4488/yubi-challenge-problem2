@@ -12,6 +12,11 @@ Let :math:`H_b(t) = \{d : d < t\}` be the bond's past trading days (any segment)
 * ``last_trade_size``: ``face_value_traded`` of the most recent print.
 * ``own_yield_vol_bps``: sample standard deviation of past reported OTC yields, in bps
   (:math:`100 \cdot \operatorname{std}(y)`); NaN with fewer than 2 prints.
+* ``days_since_last_yield``: calendar days since the print that ``last_yield_pct`` comes
+  from. It can exceed ``days_since_last_trade`` when the latest print was on the capital
+  market segment, which reports no yield. NaN if the bond has no past reported yield.
+* ``prior_trade_count``: sum of ``num_trades`` over every print in :math:`H_b(t)`; 0 if
+  never traded.
 """
 
 from __future__ import annotations
@@ -45,6 +50,8 @@ def own_history_features(
         out["never_traded"] = np.int8(1)
         out["last_trade_size"] = np.nan
         out["own_yield_vol_bps"] = np.nan
+        out["days_since_last_yield"] = np.nan
+        out["prior_trade_count"] = 0.0
         for w in WINDOWS:
             out[f"n_trades_{w}d"] = 0.0
         return out.drop(columns=["isin"])
@@ -73,10 +80,14 @@ def own_history_features(
     if otc.empty:
         out["last_yield_pct"] = np.nan
         out["own_yield_vol_bps"] = np.nan
+        out["days_since_last_yield"] = np.nan
     else:
         last_y_idx = otc.groupby("isin")["trade_date"].idxmax()
         last_y = otc.loc[last_y_idx.values].set_index("isin")
         out["last_yield_pct"] = isins.map(last_y["yield"].astype(float)).to_numpy()
+        out["days_since_last_yield"] = isins.map(
+            (t - last_y["trade_date"]).dt.days.astype(float)
+        ).to_numpy(dtype=float)
         vol = otc.groupby("isin")["yield"].std() * 100.0  # percent → bps
         counts = otc.groupby("isin")["yield"].size()
         vol = vol.where(counts >= 2)
@@ -87,6 +98,9 @@ def own_history_features(
         recent = past[past["trade_date"] >= start]
         counts = recent.groupby("isin")["num_trades"].sum()
         out[f"n_trades_{w}d"] = isins.map(counts).fillna(0.0).to_numpy(dtype=float)
+
+    totals = past.groupby("isin")["num_trades"].sum()
+    out["prior_trade_count"] = isins.map(totals).fillna(0.0).to_numpy(dtype=float)
 
     # Bonds never seen: days_since / size stay NaN; never_traded already 1.
     missing = out["never_traded"] == 1
