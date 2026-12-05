@@ -58,8 +58,8 @@ class HarnessResult:
     otc_test_rows: int
 
 
-def _prepare_panel(panel: pd.DataFrame) -> pd.DataFrame:
-    """OTC rows with annotations used by slices and scopes."""
+def prepare_panel(panel: pd.DataFrame) -> pd.DataFrame:
+    """Annotate a feature panel with liquidity/rating slices and scope flags."""
     out = panel.copy()
     out["valuation_date"] = pd.to_datetime(out["valuation_date"])
     out["liquidity_bucket"] = liquidity_bucket(out["liquidity_score"])
@@ -68,6 +68,10 @@ def _prepare_panel(panel: pd.DataFrame) -> pd.DataFrame:
     out["reconciled"] = out["yield_tier"].astype(str).eq("A")
     out["supported"] = True  # panel already drops unsupported instruments
     return out
+
+
+# Back-compat for older call sites.
+_prepare_panel = prepare_panel
 
 
 def _fit_for_regime(train: pd.DataFrame, regime: str, cold_isins: frozenset[str]) -> MatrixFit:
@@ -97,7 +101,7 @@ def evaluate_baselines(
     """
     if panel is None:
         panel = build_panel(trades, master)
-    frame = _prepare_panel(panel)
+    frame = prepare_panel(panel)
     split = make_time_split(frame["valuation_date"], n_test=n_test, n_calibration=n_calibration)
     frame["fold"] = assign_split_column(frame, split)
 
