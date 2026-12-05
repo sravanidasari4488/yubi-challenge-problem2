@@ -117,12 +117,25 @@ def _mae_bps(y_true: pd.Series, y_pred: pd.Series) -> float:
     return float(np.mean(np.abs(err))) if err.size else float("nan")
 
 
+# Extra scale for a fully illiquid bond relative to a fully liquid one (all else equal).
+LIQUIDITY_WIDTH_K = 0.5
+
+
 def scale_sigma(frame: pd.DataFrame, sigma: pd.Series) -> pd.Series:
-    """Inflate the scale by 1.5x on rows whose coupon frequency is not from own history."""
+    r"""Inflate sigma for uncertain coupon frequency and for lower liquidity.
+
+    * ``wider_uncertainty`` rows (modal coupon frequency) get a 1.5x factor.
+    * ``liquidity_score`` in :math:`[0,1]` multiplies by
+      :math:`1 + k(1 - \ell)` with :math:`k=` :data:`LIQUIDITY_WIDTH_K`, so a lower
+      liquidity score never shrinks the scale when everything else is equal.
+    """
     out = sigma.astype(float).copy()
     if "wider_uncertainty" in frame.columns:
         flag = frame["wider_uncertainty"].fillna(0).astype(float) > 0.5
         out = out.where(~flag, out * WIDER_UNCERTAINTY_MULT)
+    if "liquidity_score" in frame.columns:
+        liq = frame["liquidity_score"].astype(float).fillna(0.0).clip(0.0, 1.0)
+        out = out * (1.0 + LIQUIDITY_WIDTH_K * (1.0 - liq.to_numpy(dtype=float)))
     return out
 
 
@@ -442,6 +455,8 @@ def run_design_search(otc: pd.DataFrame, split: TimeSplit) -> SelectedDesign:
 
 
 __all__ = [
+    "LIQUIDITY_WIDTH_K",
+    "WIDER_UNCERTAINTY_MULT",
     "SelectedDesign",
     "common_rows",
     "origin_days",

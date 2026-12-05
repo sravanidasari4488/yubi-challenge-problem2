@@ -20,5 +20,8 @@ def test_evaluate_against_truth_returns_metrics() -> None:
         panel, scenario="baseline", n_test=4, n_calibration=4, min_group_size=15
     )
     assert result.n_test > 0
+    assert result.n_covered_truth >= 0
     assert np.isfinite(result.coverage_vs_truth) or result.share_infinite > 0
     assert result.mae_vs_truth_bps >= 0.0
+    assert result.b1_mae_vs_truth_bps >= 0.0 or not np.isfinite(result.b1_mae_vs_truth_bps)
+    assert result.b3_mae_vs_truth_bps >= 0.0

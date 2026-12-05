@@ -1,0 +1,118 @@
+{
+  "stale_all_supported": [
+    {
+      "model": "GBM_anchored",
+      "n": "1165.0",
+      "n_missing_pred": "0.0",
+      "mae_bps": "45.4",
+      "rmse_bps": "82.3",
+      "mae_price": "0.642",
+      "mape_price": "0.0064"
+    },
+    {
+      "model": "B1_last_yield",
+      "n": "1152.0",
+      "n_missing_pred": "13.0",
+      "mae_bps": "47.9",
+      "rmse_bps": "98.1",
+      "mae_price": "0.615",
+      "mape_price": "0.0062"
+    },
+    {
+      "model": "B2_rating_tenor_median",
+      "n": "1165.0",
+      "n_missing_pred": "0.0",
+      "mae_bps": "118.4",
+      "rmse_bps": "174.0",
+      "mae_price": "1.911",
+      "mape_price": "0.0192"
+    },
+    {
+      "model": "B3_matrix_plus_market",
+      "n": "1165.0",
+      "n_missing_pred": "0.0",
+      "mae_bps": "123.2",
+      "rmse_bps": "178.4",
+      "mae_price": "2.013",
+      "mape_price": "0.0202"
+    }
+  ],
+  "cold_start_all_supported": [
+    {
+      "model": "GBM_anchored",
+      "n": "796.0",
+      "n_missing_pred": "0.0",
+      "mae_bps": "65.2",
+      "rmse_bps": "101.3",
+      "mae_price": "0.876",
+      "mape_price": "0.0088"
+    },
+    {
+      "model": "B1_last_yield",
+      "n": "0.0",
+      "n_missing_pred": "796.0",
+      "mae_bps": "n/a",
+      "rmse_bps": "n/a",
+      "mae_price": "n/a",
+      "mape_price": "n/a"
+    },
+    {
+      "model": "B2_rating_tenor_median",
+      "n": "796.0",
+      "n_missing_pred": "0.0",
+      "mae_bps": "123.6",
+      "rmse_bps": "168.5",
+      "mae_price": "1.895",
+      "mape_price": "0.0189"
+    },
+    {
+      "model": "B3_matrix_plus_market",
+      "n": "796.0",
+      "n_missing_pred": "0.0",
+      "mae_bps": "125.2",
+      "rmse_bps": "170.3",
+      "mae_price": "1.944",
+      "mape_price": "0.0194"
+    }
+  ],
+  "stale_calibration_curve": [
+    {
+      "nominal": "0.50",
+      "coverage": "0.480",
+      "mean_width_pct": "0.730",
+      "winkler": "1.509",
+      "pinball": "0.1886",
+      "n": "1165.0"
+    },
+    {
+      "nominal": "0.80",
+      "coverage": "0.792",
+      "mean_width_pct": "1.530",
+      "winkler": "2.330",
+      "pinball": "0.1165",
+      "n": "1165.0"
+    },
+    {
+      "nominal": "0.90",
+      "coverage": "0.902",
+      "mean_width_pct": "2.153",
+      "winkler": "3.057",
+      "pinball": "0.0764",
+      "n": "1165.0"
+    },
+    {
+      "nominal": "0.95",
+      "coverage": "0.949",
+      "mean_width_pct": "2.859",
+      "winkler": "4.085",
+      "pinball": "0.0511",
+      "n": "1165.0"
+    }
+  ],
+  "abstention": {
+    "share_bonds_pct": 24.7,
+    "abstained_bonds": 1008,
+    "total_bonds": 4088,
+    "headline": "ABSTAINS on 24.7% of traded bonds (1,008 of 4,088) and 5.2% of trades (20,661 of 400,542); 5,360 of 42,879 trade rows. Unsupported instruments are not valued and are not in any error metric."
+  }
+}

@@ -54,25 +54,19 @@ def _english(feature: str, contrib_pct: float) -> str:
     return f"{label} pulls the yield {direction} by {abs(bps):.1f} bps"
 
 
-def feature_contributions(
-    model: ResidualGBM,
-    anchored: pd.DataFrame,
+def _top_contributions(
+    row: npt.NDArray[np.floating],
+    names: list[str],
     *,
     top_k: int = 5,
 ) -> list[FeatureContribution]:
-    """Top ``top_k`` LightGBM residual contributions via ``pred_contrib`` (no extra dep)."""
-    if anchored.empty:
-        return []
-    x = design_matrix(anchored, model.spec)
-    raw = np.asarray(model.mean_model.predict(x, pred_contrib=True), dtype=float)
-    if raw.ndim == 1:
-        raw = raw.reshape(1, -1)
-    names = model.spec.columns
-    row = raw[0, : len(names)]
-    order = np.argsort(-np.abs(row))
+    """Top ``top_k`` contributions from one ``pred_contrib`` row."""
+    n_feat = min(len(names), row.shape[0])
+    vals = row[:n_feat]
+    order = np.argsort(-np.abs(vals))
     out: list[FeatureContribution] = []
     for idx in order[:top_k]:
-        contrib = float(row[idx])
+        contrib = float(vals[idx])
         if not np.isfinite(contrib) or abs(contrib) < 1e-8:
             continue
         name = names[idx]
@@ -86,6 +80,44 @@ def feature_contributions(
     return out
 
 
+def feature_contributions(
+    model: ResidualGBM,
+    anchored: pd.DataFrame,
+    *,
+    top_k: int = 5,
+) -> list[FeatureContribution]:
+    """Top ``top_k`` LightGBM residual contributions via ``pred_contrib`` (no extra dep)."""
+    if anchored.empty:
+        return []
+    raw, names = pred_contrib_matrix(model, anchored)
+    return _top_contributions(raw[0], names, top_k=top_k)
+
+
+def last_prints_asof(
+    trades: pd.DataFrame,
+    master: pd.DataFrame,
+    as_of: pd.Timestamp | str,
+) -> pd.DataFrame:
+    """Last OTC reported print per ISIN strictly before ``as_of`` (reuse across a batch)."""
+    t = require_as_of(as_of)
+    past = history_before(trades, t)
+    otc = past[(past["segment"] == "otc") & past["yield_is_reported"].astype(bool)]
+    if otc.empty:
+        return pd.DataFrame()
+    info = master.set_index("isin")
+    last_idx = otc.groupby("isin", sort=False)["trade_date"].idxmax()
+    last = otc.loc[last_idx.values].copy()
+    last["maturity_date"] = last["isin"].map(info["maturity_date"])
+    last["issuer"] = last["isin"].map(info["issuer"])
+    last["rating_notch"] = last["isin"].map(info["rating_notch"])
+    last["tenor_bucket"] = tenor_bucket(residual_tenor_years(last["maturity_date"], t))
+    last["rating_band"] = rating_band(last["rating_notch"])
+    last["sector"] = sector_series(last["issuer"])
+    last["days_since"] = (t - pd.to_datetime(last["trade_date"])).dt.days.astype(float)
+    last["yield_pct"] = last["yield"].astype(float)
+    return last.reset_index(drop=True)
+
+
 def comparable_bonds(
     isin: str,
     trades: pd.DataFrame,
@@ -94,13 +126,10 @@ def comparable_bonds(
     *,
     n: int = 5,
     row: pd.Series | None = None,
+    last_prints: pd.DataFrame | None = None,
 ) -> list[ComparableBond]:
     """3-5 most comparable bonds: same rating band, tenor bucket and sector when possible."""
     t = require_as_of(as_of)
-    past = history_before(trades, t)
-    otc = past[(past["segment"] == "otc") & past["yield_is_reported"].astype(bool)].copy()
-    if otc.empty:
-        return []
     info = master.set_index("isin")
     if isin not in info.index:
         return []
@@ -127,25 +156,17 @@ def comparable_bonds(
         else float("nan")
     )
 
-    last_idx = otc.groupby("isin")["trade_date"].idxmax()
-    last = otc.loc[last_idx.values].copy()
-    last = last[last["isin"].astype(str) != str(isin)]
+    last = last_prints if last_prints is not None else last_prints_asof(trades, master, t)
     if last.empty:
         return []
+    pool_src = last[last["isin"].astype(str) != str(isin)]
+    if pool_src.empty:
+        return []
 
-    last["maturity_date"] = last["isin"].map(info["maturity_date"])
-    last["issuer"] = last["isin"].map(info["issuer"])
-    last["rating_notch"] = last["isin"].map(info["rating_notch"])
-    last["tenor_bucket"] = tenor_bucket(residual_tenor_years(last["maturity_date"], t))
-    last["rating_band"] = rating_band(last["rating_notch"])
-    last["sector"] = sector_series(last["issuer"])
-    last["days_since"] = (t - pd.to_datetime(last["trade_date"])).dt.days.astype(float)
-    last["yield_pct"] = last["yield"].astype(float)
-
-    same_rt = (last["rating_band"].astype(str) == subject_band) & (
-        last["tenor_bucket"].astype(str) == subject_tenor
+    same_rt = (pool_src["rating_band"].astype(str) == subject_band) & (
+        pool_src["tenor_bucket"].astype(str) == subject_tenor
     )
-    pool = last.loc[same_rt] if same_rt.any() else last
+    pool = pool_src.loc[same_rt] if same_rt.any() else pool_src
     same_sector = pool["sector"].astype(str) == subject_sector
     if same_sector.any():
         pool = pool.loc[same_sector]
@@ -168,6 +189,17 @@ def comparable_bonds(
     ]
 
 
+def _summary(contribs: list[FeatureContribution], comps: list[ComparableBond]) -> str:
+    parts = [c.text for c in contribs[:3]]
+    if comps:
+        peer_bits = ", ".join(
+            f"{c.isin} last {c.last_yield_pct:.2f}% ({c.days_since_last_trade:.0f}d ago)"
+            for c in comps[:3]
+        )
+        parts.append(f"Closest peers: {peer_bits}.")
+    return " ".join(parts) if parts else "No dominant feature contributions."
+
+
 def build_explanation(
     model: ResidualGBM,
     anchored: pd.DataFrame,
@@ -177,25 +209,61 @@ def build_explanation(
     *,
     top_k: int = 5,
     n_peers: int = 5,
+    last_prints: pd.DataFrame | None = None,
+    contrib_row: npt.NDArray[np.floating] | None = None,
+    contrib_names: list[str] | None = None,
 ) -> Explanation:
     """Combine residual contributions and comparable prints into one explanation."""
     row = anchored.iloc[0]
     isin = str(row["isin"])
-    contribs = feature_contributions(model, anchored, top_k=top_k)
-    comps = comparable_bonds(isin, trades, master, as_of, n=n_peers, row=row)
-    parts = [c.text for c in contribs[:3]]
-    if comps:
-        peer_bits = ", ".join(
-            f"{c.isin} last {c.last_yield_pct:.2f}% ({c.days_since_last_trade:.0f}d ago)"
-            for c in comps[:3]
-        )
-        parts.append(f"Closest peers: {peer_bits}.")
-    summary = " ".join(parts) if parts else "No dominant feature contributions."
+    if contrib_row is not None and contrib_names is not None:
+        contribs = _top_contributions(contrib_row, contrib_names, top_k=top_k)
+    else:
+        contribs = feature_contributions(model, anchored, top_k=top_k)
+    comps = comparable_bonds(
+        isin, trades, master, as_of, n=n_peers, row=row, last_prints=last_prints
+    )
     return Explanation(
         contributions=tuple(contribs),
         comparables=tuple(comps),
-        summary=summary,
+        summary=_summary(contribs, comps),
     )
+
+
+def build_explanations_batch(
+    model: ResidualGBM,
+    anchored: pd.DataFrame,
+    trades: pd.DataFrame,
+    master: pd.DataFrame,
+    as_of: pd.Timestamp | str,
+    *,
+    top_k: int = 5,
+    n_peers: int = 5,
+) -> list[Explanation]:
+    """One ``pred_contrib`` + one peer-print scan for the whole batch."""
+    if anchored.empty:
+        return []
+    raw, names = pred_contrib_matrix(model, anchored)
+    prints = last_prints_asof(trades, master, as_of)
+    peer_cache: dict[str, list[ComparableBond]] = {}
+    out: list[Explanation] = []
+    for i in range(len(anchored)):
+        row = anchored.iloc[i]
+        isin = str(row["isin"])
+        contribs = _top_contributions(raw[i], names, top_k=top_k)
+        if isin not in peer_cache:
+            peer_cache[isin] = comparable_bonds(
+                isin, trades, master, as_of, n=n_peers, row=row, last_prints=prints
+            )
+        comps = peer_cache[isin]
+        out.append(
+            Explanation(
+                contributions=tuple(contribs),
+                comparables=tuple(comps),
+                summary=_summary(contribs, comps),
+            )
+        )
+    return out
 
 
 def pred_contrib_matrix(

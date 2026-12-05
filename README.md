@@ -1,106 +1,129 @@
-# yubi-challenge-problem2-illiquid-valuation
+# Illiquid bond valuation (Yubi Challenge, Problem 2)
 
-Yubi Engineering Campus Challenge, Problem 2: an inference engine that prices
-non-actively-traded Indian corporate bonds and reports a point estimate together
-with calibrated confidence metrics.
-
-**Status: skeleton.** Layout, tooling and CI are in place. There is no pricing or
-modelling logic yet, so `make run`, `make bench` and `make app` exit non-zero
-with a "not implemented" message.
+Inference engine for non-actively-traded Indian corporate bonds: point yield/price
+plus calibrated uncertainty intervals, built for as-of evaluation with no look-ahead.
 
 ## Quick start
 
-Requires GNU Make, Python 3.11 and Docker.
-
-| Command      | What it does                                                                |
-| ------------ | --------------------------------------------------------------------------- |
-| `make setup` | Creates `.venv` from `requirements-dev.lock` (exact versions, hash-checked) |
-| `make lint`  | `ruff check`, `ruff format --check`, `mypy --strict`                        |
-| `make test`  | `pytest`                                                                    |
-| `make run`   | Builds the Docker image, then runs it on `data/sample/` with `--network none` |
-| `make bench` | Stress-workload benchmark                                                   |
-| `make app`   | Launches the app                                                            |
-| `make lock`  | Regenerates both lock files from `pyproject.toml`                           |
-
-## CLI
-
-Run inside the virtual environment, as `python -m yubi_valuation <command>`.
-
-| Command | What it does |
-| ------- | ------------ |
-| `load --raw data/raw --out data/processed [--report docs/data_quality.md]` | Parses the NSDL reports into `trades.csv`, `bond_master.csv`, an exclusion log and `manifest.json` (SHA-256). `--report` also writes the data-quality report. |
-| `run [--data data/sample] [--out data/processed/sample]` | Runs the data stage on the sample and prints a summary. Pricing, yield curve and calibration are not implemented yet and the command says so. Exit code 2 on a load error. |
-| `bench`, `app` | Not implemented yet. Exit code 1. |
-
-Reconcile prices with reported yields (needs `data/processed` from `load`; about 40 s). It writes `docs/pricing_reconciliation.md` and, in `data/processed`, `yield_targets.csv`, `yield_reconciliation_bonds.csv` (every OTC bond with its status and exclusion reason) and `capital_yields.csv` (trust tier per capital-market row):
-
 ```text
-python -m yubi_valuation.eval.reconcile_report [--processed data/processed] [--report docs/pricing_reconciliation.md]
+make setup          # .venv from requirements-dev.lock (exact pins + hashes)
+make run            # Docker: load sample → fit → value batch → summary (offline)
+make app            # Streamlit desk on data/sample (localhost:8501)
+make test           # pytest (includes invariant summary)
+make bench          # SYNTHETIC benches + quotes committed REAL-DATA
+make lint           # ruff + mypy
 ```
 
-Walk-forward baseline evaluation (writes `reports/baselines.md`; needs `data/processed`):
+**Live desk (sample data only, no NSDL secrets):** https://yubi-illiquid-desk.onrender.com
 
-```text
-python -m yubi_valuation.eval.baselines_report [--processed data/processed] [--report reports/baselines.md]
+Requires GNU Make, Python 3.11, and Docker for `make run`.
+
+**Measured `make run` wall clock** (12th Gen Intel Core i5-1235U, Docker Desktop,
+warm image layers, container `--network none`): **7.0 s**. Demo internals inside the
+container ≈ 3.0 s (load 0.6 s + fit 2.0 s + value 0.3 s). Budget: under 3 minutes on a
+laptop with no network during the container run. A cold first `docker build` additionally
+needs the digest-pinned base image already present locally (no registry pull at run time).
+
+## Architecture
+
+```mermaid
+flowchart LR
+  raw[NSDL daily XLS] --> load[data.loader]
+  load --> trades[trades / bond_master]
+  trades --> feats[features.panel as-of]
+  feats --> gbm[models.gbm residual GBM]
+  gbm --> conf[uncertainty Mondrian / ACI]
+  conf --> eng[engine.ValuationEngine]
+  eng --> out[yield + price + interval + status]
+  syn[synthetic truth] -.-> bench[bench / stress]
+  eng -.-> bench
 ```
 
-Modelling constraints (as-of frequency, segment and tier features, two-scope reporting, abstention headline, rating-free features) are in `.cursor/rules/modelling-constraints.mdc`.
-
-Bond maths (NumPy only, deterministic):
-
-```python
-from datetime import date
-from yubi_valuation.pricing import Bond, price_from_yield, yield_from_price, dv01
-
-bond = Bond(maturity=date(2031, 3, 15), coupon=0.0905, frequency=1)  # coupon as a fraction
-settle = date(2026, 12, 5)
-price = price_from_yield(bond, 0.0925, settle)          # clean price per 100
-y = yield_from_price(bond, price, settle)               # back to 0.0925
-bp_value = dv01(bond, y, settle)                        # rupees per 100 face per 1 bp
-```
-
-Regenerate the committed sample from the raw files (last 5 report dates):
-
-```text
-python -m yubi_valuation.data.sample --raw data/raw --out data/sample
-```
-
-## Layout
+## Repo map
 
 ```text
 src/yubi_valuation/
-  data/         NSDL Trade Repository report loading and validation
-  pricing/      bond maths: day counts, coupon schedules, holiday calendar (calendars/),
-                accrued, clean/dirty, YTM solver, duration/convexity/DV01, NumPy batch
-  features/     as-of valuation panel (credit, history, peers, market, liquidity);
-                see docs/features.md
-  models/       point-estimate baselines (last-yield, rating x tenor matrix, + market factor)
-  uncertainty/  confidence metrics and calibration
-  engine/       inference orchestration
-  synthetic/    seeded synthetic ground-truth generator
-  eval/         price-yield reconciliation, capital-yield trust tiers, as-of coupon
-                frequency, abstention headline, per-segment two-scope metrics, and the
-                walk-forward baseline harness (splits / regimes / harness / baselines_report)
-  app/          user-facing app
-  cli.py        entry point behind `make run`, `make bench`, `make app`
-tests/          mirrors src/yubi_valuation, plus repository-contract tests
-data/raw/       NSDL daily reports, 21 Oct to 4 Dec 2026 (git-ignored)
-data/sample/    small committed sample used by `make run`
+  data/         NSDL load, validation, sample slice
+  pricing/      bond maths (day count, YTM, DV01) — NumPy only
+  features/     as-of panel (peers, market factor, liquidity, frequency)
+  models/       B1/B2/B3 baselines + anchored residual LightGBM
+  uncertainty/  Mondrian / ACI / rolling conformal + Wilson helpers
+  engine/       public value / value_batch API
+  eval/         reconcile, abstention, walk-forward reports
+  synthetic/    Nelson–Siegel ground truth + stress suite
+  bench/        make bench / make real-data
+  app/          Streamlit desk + make run demo
+  cli.py        entry point
+tests/          mirrors packages + repo-contract pin tests
+data/sample/    committed 5-day slice for make run / make app
+data/raw/       full NSDL extract (git-ignored)
+reports/        benchmarks, real_data/, model reports
+Dockerfile      digest-pinned CLI demo image
+Dockerfile.app  Streamlit desk image (Render / HF)
+render.yaml     Render Blueprint for the desk
 ```
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `make setup` | Create `.venv` from `requirements-dev.lock` (`--require-hashes`) |
+| `make lint` / `make test` | Ruff + mypy; pytest with invariant summary |
+| `make run` | `docker build` then `docker run --network none` → same demo as `python -m yubi_valuation run` |
+| `make bench` | SYNTHETIC latency/throughput/stress/scale → `reports/benchmarks.md` |
+| `make real-data` | Stamp `reports/real_data/` from full NSDL (no-op if `data/raw` absent) |
+| `make app` | Streamlit desk on `data/sample` (no NSDL) |
+| `make lock` | Regenerate both lockfiles from `pyproject.toml` |
+
+Local demo without Docker (after `make setup`):
+
+```text
+python -m yubi_valuation run --data data/sample --out data/processed/sample
+```
+
+## Data sources and limits
+
+- **Primary:** NSDL Trade Repository daily `.xls` reports (secondary trades + primary
+  issuance), **21 Oct 2026 – 4 Dec 2026** (~31 files, ~4,088 traded bonds). Not shipped
+  in git — place files in `data/raw/` (see challenge organisers / NSDL portal).
+- **Sample:** `data/sample/` is the last five report dates, committed for offline `make run`.
+- **Limits:** short history (~31 trading days); ~half of bonds lack a rating; OTC yields are
+  noisy; many bonds trade on only 1–2 days; capital-market rows are not the OTC evaluation
+  target. REAL-DATA metrics live in `reports/real_data/` and are quoted by `make bench`,
+  never recomputed from the sample.
+
+## Assumptions
+
+- Valuation at date \(t\) uses only information strictly before \(t\) (no look-ahead).
+- Coupon frequency is inferred as-of; missing history widens uncertainty.
+- Segment (`capital_market` / `otc`) and yield tier are model features; metrics are
+  reported per segment and on reconciled + all-supported scopes.
+- Missing rating is an explicit category plus a market-implied credit tier — never a
+  silently imputed notch.
+- Abstention is a headline: unsupported instruments are not scored as errors.
+- Seeds are fixed (`42` unless overridden); builds use hash-pinned wheels only.
 
 ## Reproducibility
 
-- `pyproject.toml` pins every direct dependency, and the build backend, with `==`.
-- `requirements.lock` (runtime) and `requirements-dev.lock` (runtime plus tooling)
-  pin the full transitive closure with SHA-256 hashes. Installs use
-  `--require-hashes` and wheels only.
-- The Docker base image is pinned by digest.
-- `tests/test_repo_contract.py` fails if a pin is loosened, a lock file drifts
-  from `pyproject.toml`, or the required repository layout changes.
+- Every direct dependency in `pyproject.toml` is pinned with `==`.
+- `requirements.lock` / `requirements-dev.lock` pin the full transitive closure with
+  SHA-256 hashes. `tests/test_repo_contract.py` fails if any pin is not exact `==`.
+- Docker base image is pinned by digest; installs use `--require-hashes --only-binary :all:`;
+  process runs as non-root `appuser`.
+- `PYTHONHASHSEED=0` in the image for deterministic hashing.
 
-To change a dependency, edit `pyproject.toml`, run `make lock`, and commit both
-lock files.
+## Trade-offs (what I prioritised / one more week)
+
+**Prioritised:** as-of correctness and invariants; a small public engine API; honest
+calibration reporting (REAL-DATA vs SYNTHETIC separated; no tiny-sample headlines);
+offline `make run` under three minutes; reproducible locks and Docker.
+
+**With one more week:** a daily feature store so single-ISIN latency skips peer scans;
+tighter cold-start calibration (hold out bonds from training when fitting intervals);
+richer stress at full NSDL scale in CI; packaging the REAL-DATA model fit so reviewers
+need not re-run the multi-minute design search; and a faster single-ISIN peer index.
 
 ## Submission
 
-`SUBMISSION.md` holds the eight-section write-up, capped at 800 words.
+`SUBMISSION.md` is the eight-section write-up (≤800 words). AI mistakes found while
+building are logged in `docs/ai_audit_notes.md`.

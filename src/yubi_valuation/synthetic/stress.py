@@ -44,19 +44,45 @@ class StressCaseResult:
     extras: dict[str, float | str | int]
 
 
-def _config_for(scenario: str, *, seed: int, quick: bool) -> tuple[SimConfig, ScenarioSpec]:
-    """Sized so pytest stays fast; report generation can pass ``quick=False``.
+# Bench stress: large enough that TEST folds clear the n>=100 coverage floor.
+BENCH_N_BONDS = 500
+BENCH_N_DAYS = 120
+BENCH_N_TEST = 15
+BENCH_N_CALIBRATION = 10
+BENCH_SEEDS = (0, 1, 2, 3, 4)
+MIN_COVERAGE_N = 100
+
+
+def _config_for(
+    scenario: str,
+    *,
+    seed: int,
+    quick: bool,
+    size: str = "default",
+) -> tuple[SimConfig, ScenarioSpec, int, int]:
+    """Sized so pytest stays fast; ``size='bench'`` is 500 bonds x 120 days.
 
     ``stale_90d`` uses the same window length as the other scenarios: a single print
     is placed 90 calendar days *before* the window, then the bond is held silent
     until late in the window (see :func:`simulate_market`).
+
+    Returns ``(sim, scenario, n_test, n_calibration)``.
     """
-    if quick:
+    if size == "bench":
+        n_days = BENCH_N_DAYS
+        n_bonds = BENCH_N_BONDS
+        n_test = BENCH_N_TEST
+        n_calibration = BENCH_N_CALIBRATION
+    elif quick:
         n_days = 28
         n_bonds = 36
+        n_test = 5
+        n_calibration = 5
     else:
         n_days = 45
         n_bonds = 60
+        n_test = 5
+        n_calibration = 5
     sim = SimConfig(
         n_days=n_days,
         seed=seed,
@@ -66,7 +92,7 @@ def _config_for(scenario: str, *, seed: int, quick: bool) -> tuple[SimConfig, Sc
     scen = ScenarioSpec(name=scenario)  # type: ignore[arg-type]
     if scenario == "stale_90d":
         scen = replace(scen, stale_silence_days=90)
-    return sim, scen
+    return sim, scen, n_test, n_calibration
 
 
 def run_scenario(
@@ -74,13 +100,16 @@ def run_scenario(
     *,
     seed: int = 0,
     quick: bool = True,
-    n_test: int = 5,
-    n_calibration: int = 5,
+    n_test: int | None = None,
+    n_calibration: int | None = None,
+    size: str = "default",
 ) -> StressCaseResult:
     """Simulate one named scenario and evaluate intervals against truth."""
     if scenario not in SCENARIO_ORDER:
         raise ValueError(f"unknown scenario {scenario!r}; choose from {SCENARIO_ORDER}")
-    sim, scen = _config_for(scenario, seed=seed, quick=quick)
+    sim, scen, default_test, default_cal = _config_for(scenario, seed=seed, quick=quick, size=size)
+    n_test = default_test if n_test is None else n_test
+    n_calibration = default_cal if n_calibration is None else n_calibration
     world = simulate_market(sim, scenario=scen)
     panel = build_synthetic_panel(world)
     # For new_issuer: keep only rows that exist; metrics on the new ISINs are extras.
@@ -165,12 +194,13 @@ def run_stress_suite(
     seed: int = 0,
     quick: bool = True,
     scenarios: tuple[str, ...] | None = None,
+    size: str = "default",
 ) -> list[StressCaseResult]:
     """Run every (or selected) stress scenario with a shared seed offset."""
     names = scenarios or SCENARIO_ORDER
     out: list[StressCaseResult] = []
     for i, name in enumerate(names):
-        out.append(run_scenario(name, seed=seed + 1000 * i, quick=quick))
+        out.append(run_scenario(name, seed=seed + 1000 * i, quick=quick, size=size))
     return out
 
 
@@ -183,10 +213,13 @@ def results_table(results: list[StressCaseResult]) -> pd.DataFrame:
             {
                 "scenario": r.scenario,
                 "n_test": e.n_test,
+                "n_covered_truth": e.n_covered_truth,
                 "coverage_vs_truth": e.coverage_vs_truth,
                 "coverage_vs_prints": e.coverage_vs_prints,
                 "mean_width_bps": e.mean_width_bps,
                 "mae_vs_truth_bps": e.mae_vs_truth_bps,
+                "b1_mae_vs_truth_bps": e.b1_mae_vs_truth_bps,
+                "b3_mae_vs_truth_bps": e.b3_mae_vs_truth_bps,
                 "share_infinite": e.share_infinite,
                 "notes": "; ".join(e.notes) if e.notes else "",
                 **{

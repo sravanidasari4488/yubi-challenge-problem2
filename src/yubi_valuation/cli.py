@@ -1,60 +1,31 @@
 """Command-line entry point behind ``make run``, ``make bench`` and ``make app``.
 
-Implemented so far:
+* ``load``: parse daily NSDL reports into tidy tables (+ optional data-quality report).
+* ``run``: end-to-end demo on ``data/sample`` — load, fit, calibrate, value a batch,
+  print a results summary (no network).
+* ``bench``: SYNTHETIC latency / throughput / multi-seed stress / 4k-40k scale report,
+  quoting committed REAL-DATA from ``reports/real_data/``.
+* ``real-data``: stamp ``reports/real_data/`` from the full NSDL extract when ``data/raw``
+  is present.
 
-* ``load``: parse the daily NSDL reports into ``trades.csv`` / ``bond_master.csv`` and,
-  optionally, the data-quality report.
-* ``run``: the data stage on ``data/sample`` with a printed summary. The pricing,
-  uncertainty and evaluation stages are not built yet, so ``run`` says so explicitly and
-  does not pretend to have valued anything.
-
-``bench`` and ``app`` are placeholders that exit non-zero, so an unfinished stage can never
-look like a successful one.
+* ``app``: launch the Streamlit desk (sample data only).
 """
 
 from __future__ import annotations
 
 import argparse
+import os
+import subprocess
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
 from yubi_valuation import __version__
 from yubi_valuation.data.errors import DataLoadError
-from yubi_valuation.data.loader import LoadResult, load_directory, write_outputs
-from yubi_valuation.eval.abstention import abstention_summary
 
 DEFAULT_SAMPLE = Path("data/sample")
 DEFAULT_RUN_OUT = Path("data/processed/sample")
-NOT_IMPLEMENTED: dict[str, str] = {
-    "bench": "time the engine on stress workloads",
-    "app": "launch the app",
-}
-PENDING_STAGES = "point-estimate model, uncertainty calibration, evaluation"
-
-
-def _summary_lines(result: LoadResult) -> list[str]:
-    """Plain-text summary of one load: sizes, exclusions, thin trading and abstentions."""
-    trades, master = result.trades, result.bond_master
-    by_segment = trades.groupby("segment").size().to_dict()
-    bond_day = trades.groupby(["isin", "trade_date"])["num_trades"].sum()
-    excluded = int(result.log.to_frame().query("kind == 'excluded'")["count"].sum())
-    traded = master[master["isin"].isin(set(trades["isin"]))]
-    rated = traded["rating_source"] != "none"
-    abstention = abstention_summary(trades, master)
-    return [
-        f"days loaded         : {len(result.day_stats)}",
-        f"trade rows          : {len(trades):,} "
-        + "("
-        + ", ".join(f"{k}: {v:,}" for k, v in sorted(by_segment.items()))
-        + ")",
-        f"bonds (traded)      : {len(traded):,} of {len(master):,} in bond_master",
-        f"rows excluded       : {excluded:,} (every one logged with a reason)",
-        f"bond-days, 1-2 trades: {float((bond_day <= 2).mean()):.1%} of {len(bond_day):,}",
-        f"rated (any source)  : {float(rated.mean()):.1%} of traded bonds, "
-        f"{int(traded['is_rating_imputed'].sum()):,} imputed from issuer peers",
-        f"ABSTENTION          : {abstention.headline()}",
-    ]
+APP_ENTRY = Path(__file__).resolve().parent / "app" / "streamlit_main.py"
 
 
 def _cmd_load(args: argparse.Namespace) -> int:
@@ -67,19 +38,72 @@ def _cmd_load(args: argparse.Namespace) -> int:
 
 
 def _cmd_run(args: argparse.Namespace) -> int:
+    from yubi_valuation.app.demo import run_demo
+
     try:
-        result = load_directory(args.data)
+        run_demo(data=args.data, out=args.out, batch_size=args.batch_size)
     except DataLoadError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    write_outputs(result, args.out)
-    print(f"[data] loaded {args.data} -> {args.out}")
-    for line in _summary_lines(result):
-        print(f"[data]   {line}")
-    print(
-        f"[run] NOTE: not implemented yet: {PENDING_STAGES}. "
-        "No valuations were produced; only the data stage ran."
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+def _cmd_bench(args: argparse.Namespace) -> int:
+    from yubi_valuation.bench.report import run_benchmark
+
+    run_benchmark(
+        out_dir=args.out,
+        report_path=args.report,
+        seed=args.seed,
+        single_calls=args.single_calls,
+        quick=args.quick,
     )
+    return 0
+
+
+def _cmd_app(args: argparse.Namespace) -> int:
+    """Launch Streamlit against the sample book."""
+    port = str(args.port)
+    cmd = [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(APP_ENTRY),
+        "--server.port",
+        port,
+        "--server.address",
+        args.address,
+        "--browser.gatherUsageStats",
+        "false",
+    ]
+    env = os.environ.copy()
+    env.setdefault("STREAMLIT_BROWSER_GATHER_USAGE_STATS", "false")
+    return int(subprocess.call(cmd, env=env))
+
+
+def _cmd_real_data(args: argparse.Namespace) -> int:
+    from yubi_valuation.bench.real_data import run_real_data
+
+    try:
+        run_real_data(
+            raw=args.raw,
+            processed=args.processed,
+            out_dir=args.out,
+            source_report=args.source_report,
+            seed=args.seed,
+            reload=args.reload,
+        )
+    except FileNotFoundError as exc:
+        msg = str(exc).replace("\\", "/").lower()
+        if "raw" in msg and ("missing" in msg or "empty" in msg):
+            print(f"[real-data] skip: {exc}")
+            return 0
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     return 0
 
 
@@ -105,13 +129,52 @@ def main(argv: Sequence[str] | None = None) -> int:
     load.add_argument("--report", type=Path, default=None, help="write data_quality.md here")
     load.set_defaults(handler=_cmd_load)
 
-    run = subparsers.add_parser("run", help="run the pipeline on the committed sample")
+    run = subparsers.add_parser(
+        "run", help="demo: load sample, fit, calibrate, value a batch, print summary"
+    )
     run.add_argument("--data", type=Path, default=DEFAULT_SAMPLE)
     run.add_argument("--out", type=Path, default=DEFAULT_RUN_OUT)
+    run.add_argument("--batch-size", type=int, default=25)
     run.set_defaults(handler=_cmd_run)
 
-    for name, summary in NOT_IMPLEMENTED.items():
-        subparsers.add_parser(name, help=summary)
+    bench = subparsers.add_parser(
+        "bench", help="SYNTHETIC latency/throughput/stress/scale + quote REAL-DATA"
+    )
+    bench.add_argument("--out", type=Path, default=Path("reports"))
+    bench.add_argument("--report", type=Path, default=Path("reports/benchmarks.md"))
+    bench.add_argument("--seed", type=int, default=42)
+    bench.add_argument("--single-calls", type=int, default=10_000)
+    bench.add_argument(
+        "--quick",
+        action="store_true",
+        help="smaller world / fewer calls for a smoke run",
+    )
+    bench.set_defaults(handler=_cmd_bench)
+
+    real = subparsers.add_parser(
+        "real-data", help="write reports/real_data from full NSDL (skip if no data/raw)"
+    )
+    real.add_argument("--raw", type=Path, default=Path("data/raw"))
+    real.add_argument("--processed", type=Path, default=Path("data/processed"))
+    real.add_argument("--out", type=Path, default=Path("reports/real_data"))
+    real.add_argument(
+        "--source-report",
+        type=Path,
+        default=Path("reports/model_vs_baselines.md"),
+        help="full-data model report to copy accuracy/calibration tables from",
+    )
+    real.add_argument("--seed", type=int, default=42)
+    real.add_argument(
+        "--reload",
+        action="store_true",
+        help="reload data/raw into processed even if trades.csv exists",
+    )
+    real.set_defaults(handler=_cmd_real_data)
+
+    app = subparsers.add_parser("app", help="launch the Streamlit desk (sample data)")
+    app.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8501")))
+    app.add_argument("--address", type=str, default="0.0.0.0")
+    app.set_defaults(handler=_cmd_app)
 
     args = parser.parse_args(argv)
     handler = getattr(args, "handler", None)

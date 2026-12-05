@@ -16,6 +16,7 @@ from yubi_valuation.eval.leak_guard import allow_folds
 from yubi_valuation.eval.model_fit import fit_and_calibrate, predict_yields, prepare_otc_panel
 from yubi_valuation.eval.regimes import REGIME_STALE
 from yubi_valuation.eval.rolling_origin import SelectedDesign
+from yubi_valuation.models.baselines import fit_matrix, predict_b1, predict_b3
 from yubi_valuation.models.gbm import GBMConfig
 from yubi_valuation.uncertainty.adaptive import DEFAULT_GAMMA, apply_aci_path, init_aci
 from yubi_valuation.uncertainty.diagnostics import empirical_coverage, mean_width
@@ -47,12 +48,15 @@ class TruthEvalResult:
 
     scenario: str
     n_test: int
+    n_covered_truth: int
     coverage_vs_truth: float
     coverage_vs_prints: float
     mean_width_pct: float
     mean_width_bps: float
     mae_vs_truth_bps: float
     mae_vs_prints_bps: float
+    b1_mae_vs_truth_bps: float
+    b3_mae_vs_truth_bps: float
     share_infinite: float
     day_coverage: pd.DataFrame
     notes: tuple[str, ...]
@@ -109,6 +113,11 @@ def evaluate_against_truth(
     prints = test["target_yield_pct"].to_numpy(dtype=float)
     pred = y_hat.to_numpy(dtype=float)
 
+    # Match empirical_coverage: skip NaN bounds; infinite bounds count as covered.
+    ok = np.isfinite(truth) & ~np.isnan(lo) & ~np.isnan(hi)
+    n_covered = (
+        int(np.sum((truth[ok] >= lo[ok]) & (truth[ok] <= hi[ok]))) if ok.any() else 0
+    )
     cov_truth = empirical_coverage(truth, lo, hi)
     cov_prints = empirical_coverage(prints, lo, hi)
     width = mean_width(lo, hi)
@@ -116,6 +125,13 @@ def evaluate_against_truth(
 
     mae_truth = float(np.nanmean(np.abs(pred - truth)) * 100.0)
     mae_prints = float(np.nanmean(np.abs(pred - prints)) * 100.0)
+
+    train = frame[frame["fold"] == "train"].copy()
+    matrix = fit_matrix(train)
+    b1 = predict_b1(test).to_numpy(dtype=float)
+    b3 = predict_b3(test, matrix).to_numpy(dtype=float)
+    b1_mae = float(np.nanmean(np.abs(b1 - truth)) * 100.0)
+    b3_mae = float(np.nanmean(np.abs(b3 - truth)) * 100.0)
 
     day_rows = []
     for day, hist in zip(
@@ -145,12 +161,15 @@ def evaluate_against_truth(
     return TruthEvalResult(
         scenario=scenario,
         n_test=len(test),
+        n_covered_truth=n_covered,
         coverage_vs_truth=float(cov_truth),
         coverage_vs_prints=float(cov_prints),
         mean_width_pct=float(width) if np.isfinite(width) else float("nan"),
         mean_width_bps=float(width * 100.0) if np.isfinite(width) else float("nan"),
         mae_vs_truth_bps=mae_truth,
         mae_vs_prints_bps=mae_prints,
+        b1_mae_vs_truth_bps=b1_mae,
+        b3_mae_vs_truth_bps=b3_mae,
         share_infinite=share_inf,
         day_coverage=day_coverage,
         notes=tuple(notes),

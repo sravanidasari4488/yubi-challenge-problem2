@@ -23,5 +23,12 @@ COPY src/ ./src/
 COPY data/sample/ ./data/sample/
 ENV PYTHONPATH=/app/src
 
+# Writable processed output for the non-root demo run.
+RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin appuser \
+    && mkdir -p /app/data/processed/sample \
+    && chown -R appuser:appuser /app
+
+USER appuser
+
 ENTRYPOINT ["python", "-m", "yubi_valuation"]
-CMD ["run"]
+CMD ["run", "--data", "data/sample", "--out", "data/processed/sample"]

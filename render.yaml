@@ -1,0 +1,15 @@
+# Render Blueprint: Streamlit desk on sample data (no secrets / no NSDL).
+services:
+  - type: web
+    name: yubi-illiquid-desk
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile.app
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: STREAMLIT_BROWSER_GATHER_USAGE_STATS
+        value: "false"
+      - key: STREAMLIT_SERVER_HEADLESS
+        value: "true"

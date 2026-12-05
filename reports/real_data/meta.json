@@ -1,0 +1,12 @@
+{
+  "generated_at_utc": "2026-12-05T14:32:06Z",
+  "git_sha": "c34ce2e23bcc223ead687f86af100844e4a95aae",
+  "seed": 42,
+  "n_raw_files": 31,
+  "n_bonds": 4088,
+  "n_trade_rows": 42879,
+  "trade_date_min": "2026-10-21",
+  "trade_date_max": "2026-12-04",
+  "source_report": "reports/model_vs_baselines.md",
+  "note": "Accuracy and calibration tables are copied from the full-data model report; abstention and sizes are measured on processed NSDL tables."
+}

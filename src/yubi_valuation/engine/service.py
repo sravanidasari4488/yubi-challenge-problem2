@@ -33,7 +33,11 @@ from yubi_valuation.engine.errors import (
     MalformedIsinError,
     UnknownIsinError,
 )
-from yubi_valuation.engine.explain import build_explanation
+from yubi_valuation.engine.explain import (
+    build_explanation,
+    build_explanations_batch,
+    last_prints_asof,
+)
 from yubi_valuation.engine.policy import DEFAULT_POLICY, AbstentionPolicy, decide_status
 from yubi_valuation.engine.types import (
     Explanation,
@@ -161,6 +165,18 @@ class ValuationEngine:
             else build_evidence(prepare_otc(self.trades, self.master), DEFAULT_CANDIDATE)
         )
         self._master_by_isin = self.master.set_index("isin")
+        self._last_prints_cache: dict[pd.Timestamp, pd.DataFrame] = {}
+        # (as_of_normalised, segment) -> feature frame indexed by ISIN
+        self._feature_day_cache: dict[tuple[pd.Timestamp, str], pd.DataFrame] = {}
+
+    def _last_prints(self, as_of: pd.Timestamp) -> pd.DataFrame:
+        """Cached last OTC prints strictly before ``as_of`` (shared by explanations)."""
+        key = pd.Timestamp(as_of).normalize()
+        cached = self._last_prints_cache.get(key)
+        if cached is None:
+            cached = last_prints_asof(self.trades, self.master, key)
+            self._last_prints_cache[key] = cached
+        return cached
 
     @classmethod
     def from_processed(
@@ -248,13 +264,14 @@ class ValuationEngine:
             raise UnknownIsinError(f"ISIN {isin} is not in the bond master")
         return self._master_by_isin.loc[isin]
 
-    def _feature_frame(
+    def _build_feature_day(
         self, isins: Sequence[str], as_of: pd.Timestamp, *, segment: str = "otc"
     ) -> pd.DataFrame:
-        """As-of feature rows for ``isins`` (one row each), with liquidity / carry / anchors."""
-        index = pd.RangeIndex(len(isins))
-        isin_s = pd.Series(list(isins), index=index, dtype=str)
-        seg = pd.Series([segment] * len(isins), index=index, dtype=str)
+        """Compute anchored feature rows for unique ``isins`` (indexed by ISIN)."""
+        unique = list(dict.fromkeys(str(i) for i in isins))
+        index = pd.RangeIndex(len(unique))
+        isin_s = pd.Series(unique, index=index, dtype=str)
+        seg = pd.Series([segment] * len(unique), index=index, dtype=str)
         feats = features_for_date(
             isin_s,
             seg,
@@ -271,7 +288,34 @@ class ValuationEngine:
         feats[COLS.carry] = carry_anchor(feats, daily_factor=factor_by_day)
         feats = attach_anchors(feats, self.fitted.gbm.baseline)
         feats["liquidity_bucket"] = liquidity_bucket(feats["liquidity_score"])
+        feats = feats.copy()
+        feats.index = pd.Index(unique, name="isin")
         return feats
+
+    def _feature_frame(
+        self, isins: Sequence[str], as_of: pd.Timestamp, *, segment: str = "otc"
+    ) -> pd.DataFrame:
+        """As-of feature rows for ``isins`` (one row each), with liquidity / carry / anchors.
+
+        Feature rows for a given ``(as_of, segment)`` are memoised by ISIN so repeated
+        singles and duplicate batch entries reuse the same peer aggregates.
+        """
+        day = pd.Timestamp(as_of).normalize()
+        cache_key = (day, segment)
+        cached = self._feature_day_cache.get(cache_key)
+        needed = [str(i) for i in isins]
+        missing = [i for i in dict.fromkeys(needed) if cached is None or i not in cached.index]
+        if missing:
+            built = self._build_feature_day(missing, as_of, segment=segment)
+            cached = built if cached is None else pd.concat([cached, built], axis=0)
+            # Drop accidental duplicate ISIN rows if any.
+            cached = cached[~cached.index.duplicated(keep="last")]
+            self._feature_day_cache[cache_key] = cached
+        assert cached is not None
+        # Preserve request order (including duplicates) with a fresh RangeIndex.
+        ordered = cached.loc[needed].copy()
+        ordered.index = pd.RangeIndex(len(ordered))
+        return ordered
 
     def _intervals(
         self,
@@ -486,7 +530,12 @@ class ValuationEngine:
         sigma_s = scale_sigma(feats, sigma_s)
         lo, hi = self._intervals(feats, y_hat_s, sigma_s, alpha=alpha)
         explanation = build_explanation(
-            self.fitted.gbm, anchored, self.trades, self.master, effective
+            self.fitted.gbm,
+            anchored,
+            self.trades,
+            self.master,
+            effective,
+            last_prints=self._last_prints(effective),
         )
         return self._one_result(
             isin,
@@ -523,33 +572,30 @@ class ValuationEngine:
         if not isins:
             return []
 
-        feats = self._feature_frame(isins, effective)
-        y_hat_s, sigma_s, anchored = predict_with_anchors(self.fitted.gbm, feats)
-        sigma_s = scale_sigma(feats, sigma_s)
-        lo, hi = self._intervals(feats, y_hat_s, sigma_s, alpha=alpha)
-
-        results: list[ValuationResult] = []
-        for i, isin in enumerate(isins):
-            row_feats = feats.iloc[[i]].copy()
-            row_anchored = anchored.iloc[[i]].copy()
-            explanation = build_explanation(
-                self.fitted.gbm, row_anchored, self.trades, self.master, effective
+        # Predict once per distinct ISIN, then expand to request order (same as_of).
+        unique = list(dict.fromkeys(isins))
+        feats_u = self._feature_frame(unique, effective)
+        y_hat_u, sigma_u, anchored_u = predict_with_anchors(self.fitted.gbm, feats_u)
+        sigma_u = scale_sigma(feats_u, sigma_u)
+        lo_u, hi_u = self._intervals(feats_u, y_hat_u, sigma_u, alpha=alpha)
+        explanations_u = build_explanations_batch(
+            self.fitted.gbm, anchored_u, self.trades, self.master, effective
+        )
+        by_isin: dict[str, ValuationResult] = {}
+        for i, u in enumerate(unique):
+            by_isin[u] = self._one_result(
+                u,
+                requested,
+                effective,
+                list(roll_warnings),
+                conf,
+                feats_u.iloc[[i]],
+                float(y_hat_u.iloc[i]),
+                float(lo_u[i]),
+                float(hi_u[i]),
+                explanations_u[i],
             )
-            results.append(
-                self._one_result(
-                    isin,
-                    requested,
-                    effective,
-                    list(roll_warnings),
-                    conf,
-                    row_feats,
-                    float(y_hat_s.iloc[i]),
-                    float(lo[i]),
-                    float(hi[i]),
-                    explanation,
-                )
-            )
-        return results
+        return [by_isin[isin] for isin in isins]
 
 
 def value(

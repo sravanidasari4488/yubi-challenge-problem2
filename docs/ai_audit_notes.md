@@ -175,8 +175,8 @@ Mistakes Cursor made in this step (caught and fixed before / during the redesign
 - **Symptom:** `GBM_residual` MAE 66 bps vs B1 48 bps on STALE all-supported.
 - **Root cause:** Design choice, not a leak. When a recent print exists, carry-forward is
   a strong baseline; a B3 residual model does not automatically beat it.
-- **Fix (this step):** Anchored residual  market-adjusted last yield within `N` days,
-  else B3  with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
+- **Fix (this step):** Anchored residual Â market-adjusted last yield within `N` days,
+  else B3 Â with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
   `reports/model_vs_baselines_run1.md`.
 
 ### 4. Liquidity coverage presented without a minimum-n rule (run 1)
@@ -318,3 +318,74 @@ All numbers in this section are from pre-test folds (train + calibration days) o
 - B1 is scored on 1,152 of the 1,165 STALE rows; the other 13 have no past reported
   yield. The table shows `n` and `n_missing_pred`, and section 3 compares on common rows,
   but the regime table itself is not like for like.
+
+### 15. Interval width was not monotone in liquidity (invariant 7)
+
+- **Symptom:** The evaluator invariant "lower liquidity never gives a narrower interval,
+  all else equal" was not enforced. `scale_sigma` only inflated rows with
+  `wider_uncertainty` (modal coupon frequency); two otherwise identical rows that
+  differed only in `liquidity_score` could keep the same conformal half-width, and a
+  LightGBM scale model is not constrained to be monotone in liquidity.
+- **Root cause:** Uncertainty scaling treated liquidity as a feature for the point /
+  sigma models only, not as a hard widening rule on the interval.
+- **Fix:** `scale_sigma` in `eval/rolling_origin.py` multiplies by
+  \(1 + k(1-\ell)\) with \(k=\) `LIQUIDITY_WIDTH_K` (0.5), so a lower liquidity score
+  cannot shrink the scale when everything else is held fixed.
+- **Test:** `tests/invariants/test_liquidity_and_abstention.py`
+  (`test_invariant_07_lower_liquidity_never_narrower_interval`).
+
+### 16. Bench world passed the full panel into `cold_start_isins`
+
+- **Symptom:** Cold-start leave-bond-out used every ISIN in the panel, not the test fold.
+- **Root cause:** `cold_start_isins` expects the test-fold ISIN series.
+- **Fix:** `bench/world.py` passes `frame.loc[fold=="test", "isin"]`.
+
+### 17. `value_batch` rebuilt peer prints and `pred_contrib` per row
+
+- **Symptom:** Batch throughput collapsed on large N (100k) because each row re-ran
+  LightGBM `pred_contrib` and a full OTC last-print groupby for explanations.
+- **Fix:** `build_explanations_batch` does one `pred_contrib` and one `last_prints_asof`
+  scan; peer lists are cached by ISIN within the batch. Single `value` reuses a
+  per-`as_of` last-print cache on the engine. Feature rows are memoised per
+  `(as_of, segment, isin)`. `value_batch` predicts and prices once per distinct
+  ISIN, then expands to request order.
+
+### 18. Benchmarks mixed datasets and tiny-sample “evidence”
+
+- **Symptom:** `reports/benchmarks.md` printed STALE/COLD accuracy and calibration
+  tables on n≈24 synthetic TEST rows next to latency numbers, without labelling
+  them as SYNTHETIC, and had no committed REAL-DATA section. Coverage claims
+  appeared for stress scenarios with too few rows. Train memory used tracemalloc
+  (Python allocations only), not peak RSS.
+- **Fix:** Split REAL-DATA (`make real-data` → `reports/real_data/`, quoted into
+  the bench report) from SYNTHETIC (`make bench`). Removed tiny-sample accuracy /
+  calibration tables from the SYNTHETIC bench. Stress uses 500×120 worlds, 5 seeds,
+  mean±sd and Wilson 95% CIs; n_test_mean < 100 → `insufficient sample`. Stress
+  table adds B1/B3 MAE vs true yield. Peak RSS replaces tracemalloc. Scale is
+  measured at ~4k and ~40k (extrapolate 40k if over the wall).
+
+### 19. Wilson CI used a stricter cover count than reported coverage
+
+- **Symptom:** First full multi-seed bench printed Wilson intervals far below the
+  mean coverage (e.g. coverage 0.83 with Wilson ≈0.39) because `n_covered_truth`
+  required finite bounds, while `empirical_coverage` treats ACI infinite intervals
+  as covered.
+- **Fix:** Count covered rows with the same NaN/infinite rules as
+  `empirical_coverage`. Re-run `make bench` so the report matches.
+
+### 20. Windows peak-RSS ctypes call used a truncated process handle
+
+- **Symptom:** `train peak RSS (MiB)` was blank (`-`) because
+  `GetProcessMemoryInfo` failed with `ERROR_INVALID_HANDLE` when the pseudo-handle
+  `-1` was passed without `argtypes` on Win64.
+- **Fix:** Set `GetProcessMemoryInfo.argtypes` / `restype` explicitly and read
+  `PeakWorkingSetSize`. After the fix, a same-seed `build_bench_world` measured
+  177.0 MiB and that row was written into `reports/benchmarks.md`.
+
+### 21. `make run` stopped after the data stage
+
+- **Symptom:** Reviewers would see "not implemented yet" and no valuations from
+  `docker run` / `python -m yubi_valuation run`.
+- **Fix:** `app/demo.py` loads `data/sample`, fits with `design_defaults`, values a
+  batch on the last sample day, and prints a timed summary. Dockerfile runs as
+  non-root `appuser`.

@@ -149,14 +149,15 @@ def render_stress_markdown(results: list[StressCaseResult]) -> str:
         "## Summary table",
         "",
         "| scenario | n_test | cov vs truth | cov vs prints | width_bps | "
-        "MAE_truth_bps | pct_inf |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "MAE_truth_bps | B1_MAE | B3_MAE | pct_inf |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for _, row in table.iterrows():
         lines.append(
             f"| {row['scenario']} | {int(row['n_test'])} | "
             f"{_fmt(row['coverage_vs_truth'])} | {_fmt(row['coverage_vs_prints'])} | "
             f"{_fmt(row['mean_width_bps'], 1)} | {_fmt(row['mae_vs_truth_bps'], 1)} | "
+            f"{_fmt(row['b1_mae_vs_truth_bps'], 1)} | {_fmt(row['b3_mae_vs_truth_bps'], 1)} | "
             f"{_fmt(row['share_infinite'])} |"
         )
     lines.extend(["", "## Scenarios", ""])

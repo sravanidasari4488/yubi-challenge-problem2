@@ -60,6 +60,7 @@ def test_required_layout_exists(path: str) -> None:
 def test_expected_subpackages_exist() -> None:
     expected = {
         "app",
+        "bench",
         "data",
         "engine",
         "eval",
@@ -111,11 +112,37 @@ def test_every_locked_requirement_carries_a_hash(lock_file: str) -> None:
     assert all("--hash=sha256:" in line for line in requirement_lines)
 
 
+@pytest.mark.parametrize("lock_file", ["requirements.lock", "requirements-dev.lock"])
+def test_every_locked_requirement_uses_exact_equality(lock_file: str) -> None:
+    """Fail if any lock pin uses a range, compatible-release, or unpinned name."""
+    bad: list[str] = []
+    for raw in (REPO_ROOT / lock_file).read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.startswith("-"):
+            continue
+        # Continuation / hash-only lines are not package pins.
+        if line.startswith("--") or "==" not in line:
+            if re.match(r"^[A-Za-z0-9._-]+(?:\[.*\])?\s*[><=~!]", line):
+                bad.append(line)
+            continue
+        name_ver = line.split(";", 1)[0].strip()
+        if not LOCKED_PIN.match(name_ver) and not LOCKED_PIN.match(line):
+            bad.append(line)
+        if any(op in name_ver for op in (">=", "<=", "~=", "!=", ">", "<")):
+            bad.append(line)
+    assert not bad, f"{lock_file} has non-exact pins: {bad[:5]}"
+
+
 def test_docker_base_image_is_pinned_by_digest() -> None:
     dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
     from_lines = [line for line in dockerfile.splitlines() if line.startswith("FROM ")]
     assert from_lines
     assert all(re.search(r"@sha256:[0-9a-f]{64}\b", line) for line in from_lines)
+
+
+def test_docker_runs_as_non_root_user() -> None:
+    dockerfile = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"^USER\s+\S+", dockerfile, flags=re.MULTILINE)
 
 
 def test_submission_has_exactly_the_official_headings_in_order() -> None:

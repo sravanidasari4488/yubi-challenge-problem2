@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from yubi_valuation.cli import _summary_lines
+from yubi_valuation.app.demo import _summary_lines
 from yubi_valuation.data.loader import LoadResult
 from yubi_valuation.eval.abstention import UNKNOWN_REASON, abstention_summary
 

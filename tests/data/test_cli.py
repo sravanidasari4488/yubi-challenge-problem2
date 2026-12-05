@@ -1,7 +1,8 @@
-"""CLI: `run` on the sample, `load` with a report, errors, and the unbuilt stages."""
+"""CLI: `run` on the sample, `load` with a report, errors, and unfinished stages."""
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 import pytest
@@ -9,25 +10,43 @@ import pytest
 from yubi_valuation import cli
 
 
-def test_run_on_the_sample_exits_zero_prints_a_summary_and_says_what_is_missing(
+def _strip_timings(text: str) -> str:
+    """Drop wall-clock lines so two runs can be compared for content."""
+    lines = []
+    for line in text.splitlines():
+        if re.search(r"\d+\.\d+s", line) and ("timing:" in line or "loaded " in line or "fit done" in line):
+            continue
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def test_run_on_the_sample_exits_zero_and_prints_valuation_summary(
     sample_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code = cli.main(["run", "--data", str(sample_dir), "--out", str(tmp_path / "out")])
+    code = cli.main(
+        ["run", "--data", str(sample_dir), "--out", str(tmp_path / "out"), "--batch-size", "10"]
+    )
     out = capsys.readouterr().out
     assert code == 0
     assert "trade rows" in out and "bonds (traded)" in out and "rows excluded" in out
-    assert "not implemented yet" in out and "No valuations were produced" in out
+    assert "results summary" in out
+    assert "OK / LOW / ABSTAIN" in out
+    assert "not implemented yet" not in out
     assert (tmp_path / "out" / "trades.csv").is_file()
     assert (tmp_path / "out" / "bond_master.csv").is_file()
 
 
-def test_run_output_is_identical_between_two_runs(
+def test_run_outputs_match_between_two_runs(
     sample_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    cli.main(["run", "--data", str(sample_dir), "--out", str(tmp_path / "a")])
-    first = capsys.readouterr().out.replace(str(tmp_path / "a"), "OUT")
-    cli.main(["run", "--data", str(sample_dir), "--out", str(tmp_path / "b")])
-    second = capsys.readouterr().out.replace(str(tmp_path / "b"), "OUT")
+    cli.main(
+        ["run", "--data", str(sample_dir), "--out", str(tmp_path / "a"), "--batch-size", "10"]
+    )
+    first = _strip_timings(capsys.readouterr().out.replace(str(tmp_path / "a"), "OUT"))
+    cli.main(
+        ["run", "--data", str(sample_dir), "--out", str(tmp_path / "b"), "--batch-size", "10"]
+    )
+    second = _strip_timings(capsys.readouterr().out.replace(str(tmp_path / "b"), "OUT"))
     assert first == second
     assert (tmp_path / "a" / "trades.csv").read_bytes() == (
         tmp_path / "b" / "trades.csv"
@@ -53,14 +72,6 @@ def test_load_writes_tables_and_the_quality_report(
     assert code == 0 and "loaded 5 day(s)" in capsys.readouterr().out
     assert report.read_text(encoding="utf-8").startswith("# Data quality report")
     assert (tmp_path / "out" / "exclusions.csv").is_file()
-
-
-@pytest.mark.parametrize("command", ["bench", "app"])
-def test_unbuilt_stages_exit_non_zero_instead_of_pretending(
-    command: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert cli.main([command]) == 1
-    assert "not implemented" in capsys.readouterr().err
 
 
 def test_a_missing_command_is_an_argparse_error() -> None:

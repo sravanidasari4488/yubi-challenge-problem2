@@ -18,6 +18,7 @@ dependencies = [
     "pandas==3.1.2",
     "scikit-learn==1.9.1",
     "scipy==1.17.1",
+    "streamlit==1.68.0",
 ]
 
 [project.optional-dependencies]
@@ -47,6 +48,11 @@ environments = ["python_full_version >= '3.11' and python_full_version < '3.12'"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config"]
+markers = [
+    "unit: pricing maths, loaders, features, conformal quantile maths",
+    "edge: empty data, single trade, duplicates, maturity edges, absurd yields, holidays, huge batches",
+    "invariant: property-based / mathematical invariants the evaluator relies on",
+]
 
 [tool.ruff]
 line-length = 100
