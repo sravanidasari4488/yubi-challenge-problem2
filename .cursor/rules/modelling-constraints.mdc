@@ -1,0 +1,14 @@
+---
+description: Binding constraints on features, calibration and evaluation (apply to Prompt 3 and everything after)
+alwaysApply: true
+---
+
+These constraints sit on top of every modelling prompt. Code that violates one is a bug.
+
+1. **Coupon frequency is as-of.** Never use a frequency inferred from rows dated on or after the valuation date t. Use `yubi_valuation.eval.frequency` (`build_evidence`, `infer_frequency_asof`, `frequency_for_rows`): evidence strictly before t, modal frequency for bonds with no usable history, and `wider_uncertainty = True` on those rows. The model must widen its interval for flagged rows. `tests/eval/test_frequency.py` proves that deleting rows from t onwards never changes the result; keep it passing and extend it if the inference changes.
+2. **Segment and yield tier are features.** `segment` (`capital_market` / `otc`) and `yield_tier` (`A` / `B`; tier is the A/B prefix of `trust_tier` in `capital_yields`) are model inputs. Calibration (interval coverage, PIT, sharpness) and evaluation are reported **per segment**, never only pooled.
+3. **Two scopes, side by side.** The OTC evaluation target is the *reported* yield. Report every metric on (a) reconciled rows only and (b) all supported rows, in the same table (`yubi_valuation.eval.scoring.score_by_segment` / `render_markdown`). Never report (a) alone.
+4. **Abstention is a headline.** The share of traded bonds and of trades the engine abstains on (unsupported instruments, `AbstentionSummary.headline()`) is printed above every results table, in the CLI summary, in SUBMISSION.md and in reports. Abstained rows are not silently dropped from the story.
+5. **Rating may be missing (about half of the bonds).** Every feature must be computable without a rating; a missing rating is an explicit category/indicator, never an imputed number that hides the gap. Add the market-implied credit tier (derived from yields already observed strictly before t, as-of like everything else) and use it alongside the rating when present.
+
+Also: no look-ahead anywhere (features at t use data from before t only), deterministic seeds, and the headline numbers above must come from code, not from hand-typed text.

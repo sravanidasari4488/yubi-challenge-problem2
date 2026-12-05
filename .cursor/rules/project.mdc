@@ -1,0 +1,18 @@
+---
+description: Project brief and evaluator rules for Yubi Challenge Problem 2 (illiquid asset valuation)
+alwaysApply: true
+---
+
+PROBLEM: Yubi Engineering Campus Challenge, Problem 2 - Illiquid Asset Valuation & Uncertainty Calibration. Build an inference engine that prices non-actively-traded fixed-income instruments (Indian corporate bonds), outputting a point estimate plus mathematically sound confidence metrics.
+
+DATA: real NSDL Trade Repository daily reports (secondary trades + primary issuance, 21 Oct to 4 Dec 2026) in data/raw/, plus a synthetic ground-truth generator.
+
+HARD RULES from the evaluator:
+
+- Repo layout: README.md, SUBMISSION.md (max 800 words, fixed 8-section template), Dockerfile, src/, tests/.
+- ONE command (`make run`) builds and runs end-to-end on sample data in under 3 minutes, with no network access.
+- Every dependency pinned to an exact version. Builds must be reproducible.
+- Tests must prove invariants. No hardcoded values or lookup tables. The model is evaluated on out-of-sample data and stress workloads.
+- No commits after the deadline.
+
+ENGINEERING STANDARDS: Python 3.11, type hints, small modules, docstrings that state the math, deterministic seeds, no look-ahead leakage, readable errors, rupee/bps/ISIN conventions used by Indian debt markets.

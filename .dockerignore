@@ -1,0 +1,9 @@
+# Allowlist: only what the image needs enters the build context.
+# data/raw/ in particular must never be sent to the daemon.
+*
+!requirements.lock
+!src/
+!data/
+data/*
+!data/sample/
+**/__pycache__/

@@ -1,0 +1,2 @@
+# Developed on Windows, built and evaluated on Linux: keep LF everywhere.
+* text=auto eol=lf
