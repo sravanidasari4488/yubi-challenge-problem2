@@ -6,4 +6,8 @@
 !data/
 data/*
 !data/sample/
+!.streamlit/
+!.streamlit/**
+!scripts/
+!scripts/streamlit_entrypoint.sh
 **/__pycache__/

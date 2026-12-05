@@ -6,8 +6,6 @@ import streamlit as st
 
 DESK_CSS = """
 <style>
-  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Serif:wght@500;600&display=swap');
-
   :root {
     --desk-bg: #f3f4f6;
     --desk-card: #ffffff;
@@ -21,7 +19,7 @@ DESK_CSS = """
   }
 
   html, body, [class*="css"]  {
-    font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
     color: var(--desk-ink);
   }
 
@@ -30,7 +28,7 @@ DESK_CSS = """
   }
 
   h1, h2, h3 {
-    font-family: "IBM Plex Serif", Georgia, serif !important;
+    font-family: Georgia, "Times New Roman", serif !important;
     letter-spacing: -0.01em;
     color: var(--desk-ink) !important;
   }
