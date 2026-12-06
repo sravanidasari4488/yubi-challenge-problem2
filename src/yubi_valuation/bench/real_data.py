@@ -153,9 +153,7 @@ def extract_metrics_from_model_report(report: Path) -> dict[str, object]:
     cal_cold = _parse_table_after(
         text, "### COLD-START — coverage by nominal level (`all_supported`)"
     )
-    boot_pre = _extract_bootstrap_after(
-        text, "Paired bootstrap, pre-test origins:"
-    )
+    boot_pre = _extract_bootstrap_after(text, "Paired bootstrap, pre-test origins:")
     boot_test = _extract_bootstrap_after(text, "Paired bootstrap, TEST:")
     return {
         "stale_all_supported": stale_tbl.to_dict(orient="records"),
@@ -243,11 +241,11 @@ def render_real_data_summary(meta: RealDataMeta, metrics: dict[str, object]) -> 
             lines.append("_Not available in source report._")
 
     _emit_table(
-        "Paired bootstrap — pre-test origins (MAE model − B1)",
+        "Paired bootstrap — pre-test origins (MAE model - B1)",
         "paired_bootstrap_pretest",
     )
     _emit_table(
-        "Paired bootstrap — TEST (MAE model − B1)",
+        "Paired bootstrap — TEST (MAE model - B1)",
         "paired_bootstrap_test",
     )
     _emit_table(

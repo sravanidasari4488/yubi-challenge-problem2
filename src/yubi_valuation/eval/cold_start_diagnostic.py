@@ -23,7 +23,7 @@ from yubi_valuation.eval.model_fit import design_defaults, regime_view
 from yubi_valuation.eval.regimes import REGIME_COLD_START, cold_start_isins, simulate_never_traded
 from yubi_valuation.eval.rolling_origin import scale_sigma
 from yubi_valuation.eval.splits import TimeSplit, assign_split_column
-from yubi_valuation.models.gbm import fit_residual_gbm, predict_with_anchors
+from yubi_valuation.models.gbm import ResidualGBM, fit_residual_gbm, predict_with_anchors
 from yubi_valuation.uncertainty.conformal import DEFAULT_ALPHA, normalised_scores
 from yubi_valuation.uncertainty.diagnostics import empirical_coverage, mean_width
 from yubi_valuation.uncertainty.mondrian import fit_mondrian, mondrian_key, predict_mondrian
@@ -69,7 +69,7 @@ def _verdict(cov_without: float, cov_with: float, alpha: float) -> str:
     )
 
 
-def _predict(gbm, frame: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+def _predict(gbm: ResidualGBM, frame: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     y_hat, sigma, _ = predict_with_anchors(gbm, frame)
     return y_hat, scale_sigma(frame, sigma)
 
@@ -132,8 +132,7 @@ def run_cold_start_leave_isin_diagnostic(
 
     score_day = pd.Timestamp(max(split.calibration_days)).normalize()
     score = otc[
-        (pd.to_datetime(otc["valuation_date"]) == score_day)
-        & otc["isin"].astype(str).isin(holdout)
+        (pd.to_datetime(otc["valuation_date"]) == score_day) & otc["isin"].astype(str).isin(holdout)
     ].copy()
     if score.empty:
         last = pd.to_datetime(otc["valuation_date"]).max()

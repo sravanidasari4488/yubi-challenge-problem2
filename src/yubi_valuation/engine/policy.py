@@ -111,9 +111,7 @@ def decide_status(
     )
     if stale:
         no_age = (
-            never_traded
-            or days_since_last_trade is None
-            or not np.isfinite(days_since_last_trade)
+            never_traded or days_since_last_trade is None or not np.isfinite(days_since_last_trade)
         )
         age = "never traded" if no_age else f"{days_since_last_trade:.0f} days since last trade"
         warnings.append(f"Bond is very stale ({age}).")

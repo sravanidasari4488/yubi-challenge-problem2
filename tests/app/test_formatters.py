@@ -29,7 +29,7 @@ def test_status_labels() -> None:
 
 def test_abstain_fix_covers_reason_codes() -> None:
     for code in ReasonCode:
-        assert code in REASON_FIX or True
+        assert code in REASON_FIX
         result = ValuationResult(
             isin="INE000A00000",
             as_of="2026-12-01",

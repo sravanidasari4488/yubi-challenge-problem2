@@ -341,7 +341,7 @@ def render_markdown(
             adv_rows,
         )
 
-    n_cold = int(meas.stress.cold_start_diagnostic.get("n_score", 0) or 0)
+    n_cold = int(str(meas.stress.cold_start_diagnostic.get("n_score", 0) or 0))
     lines += [
         "",
         "### Cold-start leave-ISIN diagnostic: not reported here",

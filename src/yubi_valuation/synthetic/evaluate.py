@@ -130,9 +130,7 @@ def evaluate_against_truth(
             np.minimum(np.asarray(scores, dtype=float), _MAX_NORMALISED_SCORE),
             index=cal.index,
         )
-        model.conformal = fit_mondrian(
-            scores, keys_cal, alpha=alpha, min_group_size=min_group_size
-        )
+        model.conformal = fit_mondrian(scores, keys_cal, alpha=alpha, min_group_size=min_group_size)
     test = frame[frame["fold"] == "test"].copy().sort_values("valuation_date")
     if test.empty:
         raise ValueError("empty TEST fold")
@@ -156,9 +154,7 @@ def evaluate_against_truth(
 
     # Match empirical_coverage: skip NaN bounds; infinite bounds count as covered.
     ok = np.isfinite(truth) & ~np.isnan(lo) & ~np.isnan(hi)
-    n_covered = (
-        int(np.sum((truth[ok] >= lo[ok]) & (truth[ok] <= hi[ok]))) if ok.any() else 0
-    )
+    n_covered = int(np.sum((truth[ok] >= lo[ok]) & (truth[ok] <= hi[ok]))) if ok.any() else 0
     cov_truth = empirical_coverage(truth, lo, hi)
     cov_prints = empirical_coverage(prints, lo, hi)
     width = mean_width(lo, hi)
@@ -196,9 +192,7 @@ def evaluate_against_truth(
         "conformal calibrated on prints; scored vs fair yield",
     ]
     if robust_train:
-        notes.append(
-            "robust_train: peer winsorise + MAD sigma floor + capped conformal scores"
-        )
+        notes.append("robust_train: peer winsorise + MAD sigma floor + capped conformal scores")
     else:
         notes.append("brittle_train: no peer winsorise / no robust scale")
     if not np.isfinite(cov_truth):

@@ -230,9 +230,7 @@ class ValuationEngine:
         """Build an engine around an already-fitted :class:`CalibratedModel` (tests)."""
         return cls(trades, master, fitted, train_days=tuple(train_days), **kwargs)
 
-    def resolve_as_of(
-        self, as_of: pd.Timestamp | str | dt.date
-    ) -> tuple[pd.Timestamp, list[str]]:
+    def resolve_as_of(self, as_of: pd.Timestamp | str | dt.date) -> tuple[pd.Timestamp, list[str]]:
         """Normalise ``as_of``; roll weekends/holidays back to the previous business day."""
         requested = require_as_of(as_of)
         warnings: list[str] = []
@@ -254,9 +252,7 @@ class ValuationEngine:
                 f"{self.train_days[0].date().isoformat()}"
             )
         if history_before(self.trades, effective).empty:
-            raise EmptyHistoryError(
-                f"no trades strictly before {effective.date().isoformat()}"
-            )
+            raise EmptyHistoryError(f"no trades strictly before {effective.date().isoformat()}")
         return effective, warnings
 
     def _require_known(self, isin: str) -> pd.Series:
@@ -353,9 +349,7 @@ class ValuationEngine:
                 gamma=self.gamma,
             )
             return lo, hi
-        interval, _ = predict_mondrian(
-            self.fitted.conformal, y_hat, sigma, keys, alpha=alpha
-        )
+        interval, _ = predict_mondrian(self.fitted.conformal, y_hat, sigma, keys, alpha=alpha)
         return interval.lower, interval.upper
 
     def _price_bundle(
@@ -415,11 +409,7 @@ class ValuationEngine:
         never = bool(int(row.get("never_traded", 1)))
         raw_since = float(row.get("days_since_last_trade", np.nan))
         days_since = None if never or not np.isfinite(raw_since) else raw_since
-        width = (
-            float((y_hi - y_lo) * _BPS)
-            if np.isfinite(y_lo) and np.isfinite(y_hi)
-            else None
-        )
+        width = float((y_hi - y_lo) * _BPS) if np.isfinite(y_lo) and np.isfinite(y_hi) else None
         status, reason, policy_warnings = decide_status(
             unsupported=unsupported,
             unsupported_reason=unsupported_reason,

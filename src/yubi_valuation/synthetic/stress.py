@@ -47,7 +47,7 @@ BENCH_N_BONDS = 500
 BENCH_N_DAYS = 120
 BENCH_N_TEST = 15
 BENCH_N_CALIBRATION = 10
-# Five seeds (0–4) took well over 10 minutes on this machine (~45 min for the full
+# Five seeds (0-4) took well over 10 minutes on this machine (~45 min for the full
 # bench). The published run uses three seeds; the report states the count.
 BENCH_SEEDS = (0, 1, 2)
 MIN_COVERAGE_N = 100

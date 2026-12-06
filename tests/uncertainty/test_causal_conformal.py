@@ -58,11 +58,7 @@ def test_aci_does_not_consume_valuation_day_labels() -> None:
     keys = pd.Series(["g"] * 40)
     fitted = fit_mondrian(scores, keys, alpha=0.1, min_group_size=5)
     n = 12
-    days = pd.Series(
-        pd.to_datetime(
-            ["2026-11-01"] * 4 + ["2026-11-02"] * 4 + ["2026-11-03"] * 4
-        )
-    )
+    days = pd.Series(pd.to_datetime(["2026-11-01"] * 4 + ["2026-11-02"] * 4 + ["2026-11-03"] * 4))
     y_hat = pd.Series(np.zeros(n))
     sigma = pd.Series(np.ones(n))
     keys_t = pd.Series(["g"] * n)

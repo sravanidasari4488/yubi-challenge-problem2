@@ -46,7 +46,7 @@ def render_scenario_lab(ctx: DeskContext) -> None:
     conf = st.slider("Confidence %", 50, 99, 90, key="scen_conf") / 100.0
     scenario = st.radio("Scenario", ["Rate shock", "Downgrade"], horizontal=True)
     if scenario == "Rate shock":
-        shock_bps = st.slider("Parallel yield shock (bps)", -200, 200, 50, step=5)
+        shock_bps = float(st.slider("Parallel yield shock (bps)", -200, 200, 50, step=5))
         spread_bps = 0.0
         widen_mult = 1.0 + abs(shock_bps) / 400.0
     else:
@@ -62,7 +62,8 @@ def render_scenario_lab(ctx: DeskContext) -> None:
 
     if base.status is ValuationStatus.ABSTAIN or base.fair_yield_pct is None:
         st.warning(
-            f"Baseline abstained ({base.reason_code}). Pick another bond — scenarios need a point estimate."
+            f"Baseline abstained ({base.reason_code}). "
+            "Pick another bond — scenarios need a point estimate."
         )
         return
 
@@ -74,8 +75,12 @@ def render_scenario_lab(ctx: DeskContext) -> None:
     as_of_ts = pd.Timestamp(as_of)
     base_px = base.fair_price_clean
     scen_px = _price_at(ctx, isin, as_of_ts, scen_yield)
-    base_px_lo = _price_at(ctx, isin, as_of_ts, float(base.yield_interval[1] or base.fair_yield_pct))
-    base_px_hi = _price_at(ctx, isin, as_of_ts, float(base.yield_interval[0] or base.fair_yield_pct))
+    base_px_lo = _price_at(
+        ctx, isin, as_of_ts, float(base.yield_interval[1] or base.fair_yield_pct)
+    )
+    base_px_hi = _price_at(
+        ctx, isin, as_of_ts, float(base.yield_interval[0] or base.fair_yield_pct)
+    )
     scen_px_lo = _price_at(ctx, isin, as_of_ts, scen_hi)
     scen_px_hi = _price_at(ctx, isin, as_of_ts, scen_lo)
 
@@ -86,22 +91,24 @@ def render_scenario_lab(ctx: DeskContext) -> None:
         st.write(f"Yield: **{fmt_yield(base.fair_yield_pct)}**")
         st.write(f"Clean price: **{fmt_price(base_px)}**")
         st.write(
-            f"Interval: {fmt_yield(base.yield_interval[0])} – {fmt_yield(base.yield_interval[1])} "
+            f"Interval: {fmt_yield(base.yield_interval[0])} to {fmt_yield(base.yield_interval[1])} "
             f"({fmt_bps(base.interval_width_bps)})"
         )
         if base_px_lo is not None and base_px_hi is not None:
-            st.caption(f"Price interval ≈ {fmt_price(base_px_lo)} – {fmt_price(base_px_hi)}")
+            st.caption(f"Price interval ≈ {fmt_price(base_px_lo)} to {fmt_price(base_px_hi)}")
     with right:
         st.markdown("### Scenario")
-        label = f"Rate shock {shock_bps:+.0f} bps" if scenario == "Rate shock" else f"Downgrade +{spread_bps:.0f} bps"
+        label = (
+            f"Rate shock {shock_bps:+.0f} bps"
+            if scenario == "Rate shock"
+            else f"Downgrade +{spread_bps:.0f} bps"
+        )
         st.write(f"**{label}**")
         st.write(f"Yield: **{fmt_yield(scen_yield)}**")
         st.write(f"Clean price: **{fmt_price(scen_px)}**")
-        st.write(
-            f"Interval: {fmt_yield(scen_lo)} – {fmt_yield(scen_hi)} ({fmt_bps(scen_width)})"
-        )
+        st.write(f"Interval: {fmt_yield(scen_lo)} to {fmt_yield(scen_hi)} ({fmt_bps(scen_width)})")
         if scen_px_lo is not None and scen_px_hi is not None:
-            st.caption(f"Price interval ≈ {fmt_price(scen_px_lo)} – {fmt_price(scen_px_hi)}")
+            st.caption(f"Price interval ≈ {fmt_price(scen_px_lo)} to {fmt_price(scen_px_hi)}")
 
     delta_y = scen_yield - float(base.fair_yield_pct)
     delta_px = None if (scen_px is None or base_px is None) else scen_px - base_px
@@ -109,5 +116,5 @@ def render_scenario_lab(ctx: DeskContext) -> None:
     st.write(
         f"Δ yield **{delta_y * 100:+.1f} bps**"
         + (f" · Δ clean price **{delta_px:+.4f}**" if delta_px is not None else "")
-        + f" · width × **{widen_mult:.2f}**"
+        + f" · width x **{widen_mult:.2f}**"
     )

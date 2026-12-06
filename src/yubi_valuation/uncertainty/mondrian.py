@@ -33,9 +33,7 @@ def mondrian_key(
     segment: pd.Series,
 ) -> pd.Series:
     """``liquidity|rating|segment`` group label."""
-    return (
-        liquidity_bucket.astype(str) + "|" + rating_band.astype(str) + "|" + segment.astype(str)
-    )
+    return liquidity_bucket.astype(str) + "|" + rating_band.astype(str) + "|" + segment.astype(str)
 
 
 @dataclass

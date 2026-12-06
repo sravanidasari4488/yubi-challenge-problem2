@@ -128,11 +128,7 @@ def _classify_candidates(
         raw_since = float(row.get("days_since_last_trade", np.nan))
         days_since = None if never or not np.isfinite(raw_since) else raw_since
         y_lo, y_hi = float(lo[i]), float(hi[i])
-        width = (
-            float((y_hi - y_lo) * 100.0)
-            if np.isfinite(y_lo) and np.isfinite(y_hi)
-            else None
-        )
+        width = float((y_hi - y_lo) * 100.0) if np.isfinite(y_lo) and np.isfinite(y_hi) else None
         status, reason, _ = decide_status(
             unsupported=unsupported_flag,
             unsupported_reason=str(info.get("unsupported_reason") or ""),
@@ -194,7 +190,7 @@ def _pick_stratified_isins(
         used.add(isin)
         picked.append((isin, role))
 
-    # Liquidity × rating (prefer non-abstain where possible).
+    # Liquidity x rating (prefer non-abstain where possible).
     for liq in ("high", "mid", "low"):
         for rated, tag in ((True, "rated"), (False, "unrated")):
             add(
@@ -212,9 +208,9 @@ def _pick_stratified_isins(
     if not any(role == "cold_start" for _, role in picked):
         add("cold_start", screen["cold_start"].astype(bool))
 
-    stale_base = (screen["days_since"].fillna(0) >= _STALE_AGE_DAYS) & ~screen[
-        "cold_start"
-    ].astype(bool)
+    stale_base = (screen["days_since"].fillna(0) >= _STALE_AGE_DAYS) & ~screen["cold_start"].astype(
+        bool
+    )
     add("stale_10d", stale_base & (screen["reason"] == ReasonCode.VERY_STALE))
     add("stale_10d", stale_base & (screen["status"] != ValuationStatus.ABSTAIN))
 
@@ -251,9 +247,7 @@ def _held_out_smoke(
     panel = build_panel(trades, master)
     frame, _split = prepare_otc_panel(panel, n_test=n_test, n_calibration=n_calibration)
     test = frame[
-        (frame["fold"] == "test")
-        & (frame["segment"] == "otc")
-        & frame["target_yield_pct"].notna()
+        (frame["fold"] == "test") & (frame["segment"] == "otc") & frame["target_yield_pct"].notna()
     ].copy()
     if test.empty:
         return 0, None, "no TEST rows"
@@ -336,9 +330,7 @@ def run_demo(
         f"[run] selecting stratified batch (as_of={as_of.date().isoformat()})...",
         flush=True,
     )
-    picked = _pick_stratified_isins(
-        engine, result.bond_master, result.trades, as_of, n=batch_size
-    )
+    picked = _pick_stratified_isins(engine, result.bond_master, result.trades, as_of, n=batch_size)
     isins = [isin for isin, _ in picked]
     role_by = {isin: role for isin, role in picked}
     print(f"[run] valuing {len(isins)} bonds...", flush=True)

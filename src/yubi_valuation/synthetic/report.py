@@ -13,7 +13,7 @@ from yubi_valuation.synthetic.calibrate import (
     NSDL_TRADES_PER_BOND_QUANTILES,
     default_nsdl_calibration,
 )
-from yubi_valuation.synthetic.stress import StressCaseResult, results_table, run_stress_suite
+from yubi_valuation.synthetic.stress import StressCaseResult, results_table
 
 DEFAULT_REPORT = Path("reports/benchmarks.md")
 

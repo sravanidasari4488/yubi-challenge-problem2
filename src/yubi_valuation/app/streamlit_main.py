@@ -41,7 +41,7 @@ def main() -> None:
     st.sidebar.caption("Sample market · no live NSDL · offline fit")
     try:
         ctx = _cached_context()
-    except Exception as exc:  # noqa: BLE001 — show bootstrap failures in the UI
+    except Exception as exc:
         st.error(f"Could not start the desk: {exc}")
         st.stop()
         return

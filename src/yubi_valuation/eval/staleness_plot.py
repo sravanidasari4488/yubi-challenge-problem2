@@ -34,11 +34,7 @@ def plot_mae_vs_staleness(
         plt.close(fig)
         return path
 
-    models = [
-        c.replace("mae_bps_", "")
-        for c in part.columns
-        if c.startswith("mae_bps_")
-    ]
+    models = [c.replace("mae_bps_", "") for c in part.columns if c.startswith("mae_bps_")]
     # Stable order: B1, B3, model.
     preferred = ["B1", "B3", MODEL_ID]
     models = [m for m in preferred if m in models] + [m for m in models if m not in preferred]
@@ -53,8 +49,7 @@ def plot_mae_vs_staleness(
         ax.bar(x + offset, vals, width=width, label=model)
 
     labels = [
-        f"{b}\n(n={int(n)})"
-        for b, n in zip(part["staleness_bucket"], part["n"], strict=True)
+        f"{b}\n(n={int(n)})" for b, n in zip(part["staleness_bucket"], part["n"], strict=True)
     ]
     ax.set_xticks(x)
     ax.set_xticklabels(labels)

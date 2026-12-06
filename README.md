@@ -27,7 +27,8 @@ minutes on a laptop with no network during the container run. A cold first
 `docker build` additionally needs the digest-pinned base image already present locally
 (no registry pull at run time).
 
-The full test suite (`make test`) takes about **3.5 minutes**; `make run` takes seconds.
+The full test suite (`make test`) takes about **4 minutes** on an idle laptop (250 s
+measured; up to about 7 minutes when other jobs are running); `make run` takes seconds.
 
 ## Architecture
 
@@ -116,8 +117,8 @@ python -m yubi_valuation run --data data/sample --out data/processed/sample
 - Docker base image is pinned by digest; installs use `--require-hashes --only-binary :all:`;
   process runs as non-root `appuser`.
 - `PYTHONHASHSEED=0` in the image for deterministic hashing.
-- System package ``libgomp1`` (needed by LightGBM) is installed **without** a Debian
-  patch-version pin. Exact ``libgomp1=…`` revisions disappear from mirrors and break
+- System package `libgomp1` (needed by LightGBM) is installed **without** a Debian
+  patch-version pin. Exact `libgomp1=…` revisions disappear from mirrors and break
   rebuilds; the digest-pinned base image plus hash-locked wheels are the reproducibility
   contract that matters.
 

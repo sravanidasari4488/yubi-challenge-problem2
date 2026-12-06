@@ -165,9 +165,7 @@ def _md_table(frame: pd.DataFrame, floats: dict[str, int] | None = None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _fit_baseline_matrix(
-    train: pd.DataFrame, regime: str, cold_isins: frozenset[str]
-) -> MatrixFit:
+def _fit_baseline_matrix(train: pd.DataFrame, regime: str, cold_isins: frozenset[str]) -> MatrixFit:
     if regime == REGIME_COLD_START:
         usable = train[~train["isin"].astype(str).isin(cold_isins)]
     else:
@@ -204,9 +202,7 @@ def _score_point(
 def _honesty(metrics: pd.DataFrame, *, regime: str, scope: str) -> list[str]:
     notes: list[str] = []
     part = metrics[
-        (metrics["regime"] == regime)
-        & (metrics["scope"] == scope)
-        & (metrics["slice"] == "ALL")
+        (metrics["regime"] == regime) & (metrics["scope"] == scope) & (metrics["slice"] == "ALL")
     ]
     if part.empty:
         return notes
@@ -460,8 +456,8 @@ def evaluate_model_on_test(
                 master,
             )
             p_true = prices_from_yields(frame_s, pd.Series(y_s, index=frame_s.index), master)
-            finite_p = np.isfinite(p_true) & np.isfinite(price_iv.lower) & np.isfinite(
-                price_iv.upper
+            finite_p = (
+                np.isfinite(p_true) & np.isfinite(price_iv.lower) & np.isfinite(price_iv.upper)
             )
             if finite_p.any():
                 y_cov_fp = empirical_coverage(y_s[finite_p], lo_s[finite_p], hi_s[finite_p])
@@ -521,9 +517,7 @@ def evaluate_model_on_test(
 
 
 def _abstention_three_ways(abstention: AbstentionSummary) -> list[str]:
-    row_share = (
-        abstention.rows_abstained / abstention.rows_total if abstention.rows_total else 0.0
-    )
+    row_share = abstention.rows_abstained / abstention.rows_total if abstention.rows_total else 0.0
     return [
         "## Abstention (three ways)",
         "",
@@ -999,11 +993,7 @@ def render_model_report(
         lines.append(
             _md_table(
                 design.staleness_mae.reset_index(drop=True),
-                {
-                    c: 1
-                    for c in design.staleness_mae.columns
-                    if c.startswith("mae_bps_")
-                },
+                {c: 1 for c in design.staleness_mae.columns if c.startswith("mae_bps_")},
             )
         )
         lines.extend(_bootstrap_block(design.bootstrap, "pre-test origins"))
@@ -1013,11 +1003,7 @@ def render_model_report(
         lines.append(
             _md_table(
                 result.test_staleness.reset_index(drop=True),
-                {
-                    c: 1
-                    for c in result.test_staleness.columns
-                    if c.startswith("mae_bps_")
-                },
+                {c: 1 for c in result.test_staleness.columns if c.startswith("mae_bps_")},
             )
         )
         lines.extend(_bootstrap_block(result.test_bootstrap, "TEST"))
@@ -1044,8 +1030,7 @@ def render_model_report(
         lines.append("")
     else:
         lines.append(
-            f"`{MODEL_ID}` matched or beat B1/B2/B3 on MAE (bps) in every regime x scope "
-            "ALL slice."
+            f"`{MODEL_ID}` matched or beat B1/B2/B3 on MAE (bps) in every regime x scope ALL slice."
         )
         lines.append("")
 
@@ -1197,9 +1182,7 @@ def render_model_report(
         "* Exchangeability fails in this market; ACI and rolling conformal are both causal "
         "(labels only from days strictly before the valuation day)."
     )
-    lines.append(
-        "* `wider_uncertainty` rows inflate sigma_hat by 1.5x before the conformal scale."
-    )
+    lines.append("* `wider_uncertainty` rows inflate sigma_hat by 1.5x before the conformal scale.")
     lines.append(
         "* Mistakes made by the AI assistant while building this, including the ACI bug and "
         "the cold-start leak, are logged in `docs/ai_audit_notes.md`."
@@ -1249,9 +1232,7 @@ def run(
             (train_cal["segment"] == "otc") & train_cal["target_yield_pct"].notna()
         ].copy()
         design = run_design_search(otc_pre, split)
-        bundle = fit_and_calibrate(
-            train_cal, split, masks.cold_start_isins, design=design
-        )
+        bundle = fit_and_calibrate(train_cal, split, masks.cold_start_isins, design=design)
 
     bundle = FitBundle(
         split=bundle.split,
@@ -1268,9 +1249,7 @@ def run(
     plot_calibration_curve(curve, fig_path, title="STALE / all_supported calibration curve")
     # Prefer TEST staleness for the figure; fall back to pre-test design table.
     stale_table = (
-        result.test_staleness
-        if not result.test_staleness.empty
-        else result.design.staleness_mae
+        result.test_staleness if not result.test_staleness.empty else result.design.staleness_mae
     )
     plot_mae_vs_staleness(stale_table, stale_path, title="TEST MAE vs staleness (common rows)")
 

@@ -14,7 +14,9 @@ def _strip_timings(text: str) -> str:
     """Drop wall-clock lines so two runs can be compared for content."""
     lines = []
     for line in text.splitlines():
-        if re.search(r"\d+\.\d+s", line) and ("timing:" in line or "loaded " in line or "fit done" in line):
+        if re.search(r"\d+\.\d+s", line) and (
+            "timing:" in line or "loaded " in line or "fit done" in line
+        ):
             continue
         lines.append(line)
     return "\n".join(lines)
@@ -42,13 +44,9 @@ def test_run_on_the_sample_exits_zero_and_prints_valuation_summary(
 def test_run_outputs_match_between_two_runs(
     sample_dir: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    cli.main(
-        ["run", "--data", str(sample_dir), "--out", str(tmp_path / "a"), "--batch-size", "12"]
-    )
+    cli.main(["run", "--data", str(sample_dir), "--out", str(tmp_path / "a"), "--batch-size", "12"])
     first = _strip_timings(capsys.readouterr().out.replace(str(tmp_path / "a"), "OUT"))
-    cli.main(
-        ["run", "--data", str(sample_dir), "--out", str(tmp_path / "b"), "--batch-size", "12"]
-    )
+    cli.main(["run", "--data", str(sample_dir), "--out", str(tmp_path / "b"), "--batch-size", "12"])
     second = _strip_timings(capsys.readouterr().out.replace(str(tmp_path / "b"), "OUT"))
     assert first == second
     assert (tmp_path / "a" / "trades.csv").read_bytes() == (

@@ -34,12 +34,14 @@ REASON_FIX: dict[ReasonCode, str] = {
 
 
 def fmt_yield(y: float | None) -> str:
+    """Yield in percent to 3 decimals."""
     if y is None:
         return "—"
     return f"{y:.3f}%"
 
 
 def fmt_bps(x: float | None) -> str:
+    """Basis points to 1 decimal."""
     if x is None:
         return "—"
     return f"{x:.1f} bps"
@@ -60,6 +62,7 @@ def fmt_rupees_per_100(p: float | None) -> str:
 
 
 def status_label(status: ValuationStatus) -> str:
+    """Desk label for a valuation status."""
     if status is ValuationStatus.OK:
         return "OK"
     if status is ValuationStatus.LOW_CONFIDENCE:
@@ -68,6 +71,7 @@ def status_label(status: ValuationStatus) -> str:
 
 
 def status_colour(status: ValuationStatus) -> str:
+    """Badge colour (hex) for a valuation status."""
     if status is ValuationStatus.OK:
         return "#1f6b4a"
     if status is ValuationStatus.LOW_CONFIDENCE:
@@ -76,6 +80,7 @@ def status_colour(status: ValuationStatus) -> str:
 
 
 def abstain_fix(result: ValuationResult) -> str:
+    """Plain-language remedy for an abstention reason code."""
     if result.reason_code is None:
         return "No machine reason was attached."
     return REASON_FIX.get(

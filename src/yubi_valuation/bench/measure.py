@@ -168,9 +168,7 @@ def _stress_job(args: tuple[str, int, str, bool]) -> dict[str, object]:
     """Picklable worker for multi-process stress runs."""
     scenario, seed, size, robust_train = args
     logging.getLogger("yubi_valuation.uncertainty.mondrian").setLevel(logging.ERROR)
-    case = run_scenario(
-        scenario, seed=seed, quick=False, size=size, robust_train=robust_train
-    )
+    case = run_scenario(scenario, seed=seed, quick=False, size=size, robust_train=robust_train)
     e = case.eval
     return {
         "scenario": scenario,
@@ -197,7 +195,7 @@ def _adversarial_compare(raw: pd.DataFrame) -> pd.DataFrame:
         rows.append(
             {
                 "mode": mode,
-                "n_seeds": int(len(part)),
+                "n_seeds": len(part),
                 "n_test": float(part["n_test"].mean()),
                 "coverage_vs_truth": float(part["coverage_vs_truth"].mean()),
                 "coverage_vs_prints": float(part["coverage_vs_prints"].mean()),
@@ -244,8 +242,7 @@ def measure_stress(
                 cov = float(str(row["coverage_vs_truth"]))
                 tag = "" if job[3] else " brittle"
                 print(
-                    f"[bench]   stress {job[0]} seed={job[1]}{tag} "
-                    f"n={row['n_test']} cov={cov:.3f}",
+                    f"[bench]   stress {job[0]} seed={job[1]}{tag} n={row['n_test']} cov={cov:.3f}",
                     flush=True,
                 )
 
@@ -310,7 +307,7 @@ def measure_stress(
                 f"without={diag.coverage_without:.3f} with={diag.coverage_with:.3f}",
                 flush=True,
             )
-        except Exception as exc:  # noqa: BLE001 — diagnostic is report-only
+        except Exception as exc:
             cold_diag = {"error": str(exc)}
             print(f"[bench]   cold-start diagnostic skipped: {exc}", flush=True)
 
@@ -407,9 +404,7 @@ def measure_scale_breakdown(
     if extrapolated:
         # Fit per-stage seconds ~ a * n from probe (and measured 4k if present).
         at_4k: dict[str, float] = {
-            str(r["stage"]): float(str(r["seconds"]))
-            for r in rows
-            if int(str(r["n"])) == n_real
+            str(r["stage"]): float(str(r["seconds"])) for r in rows if int(str(r["n"])) == n_real
         }
         if not at_4k:
             at_4k = {k: v * (n_real / probe_n) for k, v in probe.items()}

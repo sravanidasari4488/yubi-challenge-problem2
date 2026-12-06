@@ -109,8 +109,9 @@ def render_model_health(ctx: DeskContext) -> None:
         fig.patch.set_facecolor("white")
         st.pyplot(fig, clear_figure=True)
         if len(by_level) < 30:
+            n_txt = str(int(by_level["n"].iloc[0])) if "n" in by_level.columns else "—"
             st.caption(
-                f"Sample size is small (n={int(by_level['n'].iloc[0]) if 'n' in by_level.columns else '—'}). "
+                f"Sample size is small (n={n_txt}). "
                 "Treat the curve as illustrative on the sample book."
             )
 

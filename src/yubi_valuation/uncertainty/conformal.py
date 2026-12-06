@@ -78,6 +78,4 @@ def predict_interval(
     pred = np.asarray(y_hat, dtype=float)
     sig = np.maximum(np.asarray(sigma_hat, dtype=float), 1e-8)
     half = q * sig
-    return ConformalInterval(
-        lower=pred - half, upper=pred + half, q=float(q), alpha=float(alpha)
-    )
+    return ConformalInterval(lower=pred - half, upper=pred + half, q=float(q), alpha=float(alpha))

@@ -9,7 +9,7 @@ import streamlit as st
 
 from yubi_valuation.app.bootstrap import DeskContext
 from yubi_valuation.app.formatters import status_label
-from yubi_valuation.engine import EngineError, ValuationStatus
+from yubi_valuation.engine import EngineError
 
 
 def _read_isin_column(raw: bytes, filename: str) -> tuple[pd.DataFrame | None, str | None]:
@@ -18,7 +18,7 @@ def _read_isin_column(raw: bytes, filename: str) -> tuple[pd.DataFrame | None, s
             frame = pd.read_csv(io.BytesIO(raw))
         else:
             return None, "Upload a .csv file."
-    except Exception as exc:  # noqa: BLE001 — surface parse errors to the desk
+    except Exception as exc:
         return None, f"Could not parse CSV: {exc}"
     if frame.empty:
         return None, "CSV is empty."

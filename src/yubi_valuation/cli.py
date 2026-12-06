@@ -114,8 +114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         argv: Arguments without the program name. Defaults to ``sys.argv[1:]``.
 
     Returns:
-        The process exit code: 0 on success, 2 for unreadable input, 1 for a subcommand that
-        is not implemented yet.
+        The process exit code: 0 on success, 2 for unreadable input.
     """
     parser = argparse.ArgumentParser(
         prog="yubi_valuation", description="Illiquid bond valuation engine."
@@ -182,9 +181,5 @@ def main(argv: Sequence[str] | None = None) -> int:
     app.set_defaults(handler=_cmd_app)
 
     args = parser.parse_args(argv)
-    handler = getattr(args, "handler", None)
-    if handler is not None:
-        code: int = handler(args)
-        return code
-    print(f"yubi_valuation: '{args.command}' is not implemented yet.", file=sys.stderr)
-    return 1
+    code: int = args.handler(args)
+    return code

@@ -175,8 +175,8 @@ Mistakes Cursor made in this step (caught and fixed before / during the redesign
 - **Symptom:** `GBM_residual` MAE 66 bps vs B1 48 bps on STALE all-supported.
 - **Root cause:** Design choice, not a leak. When a recent print exists, carry-forward is
   a strong baseline; a B3 residual model does not automatically beat it.
-- **Fix (this step):** Anchored residual ÃÂ market-adjusted last yield within `N` days,
-  else B3 ÃÂ with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
+- **Fix (this step):** Anchored residual — market-adjusted last yield within `N` days,
+  else B3 — with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
   `reports/model_vs_baselines_run1.md`.
 
 ### 4. Liquidity coverage presented without a minimum-n rule (run 1)
@@ -350,24 +350,24 @@ All numbers in this section are from pre-test folds (train + calibration days) o
   `(as_of, segment, isin)`. `value_batch` predicts and prices once per distinct
   ISIN, then expands to request order.
 
-### 18. Benchmarks mixed datasets and tiny-sample âevidenceâ
+### 18. Benchmarks mixed datasets and tiny-sample “evidence”
 
 - **Symptom:** `reports/benchmarks.md` printed STALE/COLD accuracy and calibration
-  tables on nâ24 synthetic TEST rows next to latency numbers, without labelling
+  tables on n≈24 synthetic TEST rows next to latency numbers, without labelling
   them as SYNTHETIC, and had no committed REAL-DATA section. Coverage claims
   appeared for stress scenarios with too few rows. Train memory used tracemalloc
   (Python allocations only), not peak RSS.
-- **Fix:** Split REAL-DATA (`make real-data` â `reports/real_data/`, quoted into
+- **Fix:** Split REAL-DATA (`make real-data` → `reports/real_data/`, quoted into
   the bench report) from SYNTHETIC (`make bench`). Removed tiny-sample accuracy /
-  calibration tables from the SYNTHETIC bench. Stress uses 500Ã120 worlds, 5 seeds,
-  meanÂ±sd and Wilson 95% CIs; n_test_mean < 100 â `insufficient sample`. Stress
+  calibration tables from the SYNTHETIC bench. Stress uses 500×120 worlds, 5 seeds,
+  mean±sd and Wilson 95% CIs; n_test_mean < 100 → `insufficient sample`. Stress
   table adds B1/B3 MAE vs true yield. Peak RSS replaces tracemalloc. Scale is
   measured at ~4k and ~40k (extrapolate 40k if over the wall).
 
 ### 19. Wilson CI used a stricter cover count than reported coverage
 
 - **Symptom:** First full multi-seed bench printed Wilson intervals far below the
-  mean coverage (e.g. coverage 0.83 with Wilson â0.39) because `n_covered_truth`
+  mean coverage (e.g. coverage 0.83 with Wilson ≈0.39) because `n_covered_truth`
   required finite bounds, while `empirical_coverage` treats ACI infinite intervals
   as covered.
 - **Fix:** Count covered rows with the same NaN/infinite rules as
@@ -405,3 +405,13 @@ All numbers in this section are from pre-test folds (train + calibration days) o
 - **Fix 2:** The generator now computes both ranges from the stress table, says the cause is not verified, and gives the leading hypothesis as untested: a persistent bond-specific liquidity premium in prints that the true fair yield excludes. The test would be a zero-premium world; it has not been run.
 - **Also added:** a latency line (measured on the 48-bond synthetic world, not the 4,088-bond real universe) and a throughput line (timings vary, 4k–14k valuations/s at batch 100,000).
 - **Caveat:** `make bench` was not re-run in this pass (instruction). `reports/benchmarks.md` was patched to the generator's exact wording; the 3-seed numbers in it are unchanged. The next `make bench` will regenerate it from the code.
+
+### 24. Pre-freeze review: lint was failing and one write-up claim was wrong
+
+- **`make lint` failed** (36 ruff errors, 17 unformatted files, 4 mypy errors), mostly in the Streamlit views and the newer bench/cold-start code. The suite still passed, so nothing had flagged it. Fixed with `ruff format`, safe auto-fixes and hand edits; ruff, format check and mypy are now clean.
+- **A test that could not fail:** `tests/app/test_formatters.py` asserted `code in REASON_FIX or True`. It now asserts `code in REASON_FIX`, which holds for every `ReasonCode`.
+- **Dead CLI branch:** `cli.main` printed "not implemented yet" for a path argparse can never reach. Removed.
+- **Wrong claim in SUBMISSION.md:** "~50% lack agency ratings". `docs/data_quality.md` §7 says 50.1% of traded bonds have no rating from any source and a further 41.4% carry only an issuer-peer imputed rating. Reworded to the measured 50.1%.
+- **Mojibake:** ten double-encoded dashes/quotes in this file were repaired.
+- **Out-of-sample check (new seed 777, 500 bonds x 120 days, never used before):** coverage vs prints 93.9-98.9%, vs truth 83.2-85.1% at the 90% nominal level, across baseline, rate_shock, liquidity_crunch and adversarial. Same pattern as the published seeds 0-2: conservative on prints, under-covers truth. The cause is still unverified, so it is recorded here as unresolved rather than "coverage holds".
+

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
-
 import pandas as pd
 import streamlit as st
 
@@ -32,15 +30,24 @@ def _range_bar(lo: float | None, mid: float | None, hi: float | None) -> None:
         return
     span = hi - lo
     left = (mid - lo) / span
+    labels_style = "display:flex;justify-content:space-between;font-size:0.75rem;color:#5b6475;"
+    track_style = (
+        "height:10px;background:#d8dde6;border-radius:2px;position:relative;margin-top:4px;"
+    )
+    bar_style = "position:absolute;left:0;right:0;top:3px;height:4px;background:#243447;"
+    tick_style = (
+        f"position:absolute;left:{100 * left:.2f}%;top:-2px;width:2px;height:14px;"
+        "background:#c47b2b;"
+    )
     st.markdown(
         f"""
         <div style="margin:0.4rem 0 0.2rem 0;">
-          <div style="display:flex;justify-content:space-between;font-size:0.75rem;color:#5b6475;">
+          <div style="{labels_style}">
             <span>{lo:.3f}%</span><span>{mid:.3f}%</span><span>{hi:.3f}%</span>
           </div>
-          <div style="height:10px;background:#d8dde6;border-radius:2px;position:relative;margin-top:4px;">
-            <div style="position:absolute;left:0;right:0;top:3px;height:4px;background:#243447;"></div>
-            <div style="position:absolute;left:{100 * left:.2f}%;top:-2px;width:2px;height:14px;background:#c47b2b;"></div>
+          <div style="{track_style}">
+            <div style="{bar_style}"></div>
+            <div style="{tick_style}"></div>
           </div>
         </div>
         """,
@@ -60,7 +67,12 @@ def render_valuation_card(ctx: DeskContext) -> None:
 
     c1, c2, c3 = st.columns([2, 2, 1.2])
     with c1:
-        mode = st.radio("Lookup", ["Pick from list", "Search ISIN"], horizontal=True, label_visibility="collapsed")
+        mode = st.radio(
+            "Lookup",
+            ["Pick from list", "Search ISIN"],
+            horizontal=True,
+            label_visibility="collapsed",
+        )
     with c2:
         as_of_date = st.date_input(
             "As-of date",
@@ -74,7 +86,7 @@ def render_valuation_card(ctx: DeskContext) -> None:
 
     isin: str | None = None
     if mode == "Pick from list":
-        isin = st.selectbox("ISIN", options=[""] + list(ctx.isins), index=0)
+        isin = st.selectbox("ISIN", options=["", *ctx.isins], index=0)
         if not isin:
             st.info("Select an ISIN from the sample book to value.")
             return
@@ -93,7 +105,10 @@ def render_valuation_card(ctx: DeskContext) -> None:
         return
     except UnknownIsinError as exc:
         st.error(f"Unknown ISIN: {exc}")
-        st.caption("The bond is not in the sample master. Upload a CSV on Portfolio Batch only for sample ISINs.")
+        st.caption(
+            "The bond is not in the sample master. "
+            "Upload a CSV on Portfolio Batch only for sample ISINs."
+        )
         return
     except EmptyHistoryError as exc:
         st.warning(str(exc))
@@ -124,10 +139,16 @@ def render_valuation_card(ctx: DeskContext) -> None:
     m1, m2, m3, m4 = st.columns(4)
     with m1:
         st.markdown('<div class="desk-metric-label">Fair yield</div>', unsafe_allow_html=True)
-        st.markdown(f'<div class="desk-metric">{fmt_yield(result.fair_yield_pct)}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="desk-metric">{fmt_yield(result.fair_yield_pct)}</div>',
+            unsafe_allow_html=True,
+        )
     with m2:
         st.markdown('<div class="desk-metric-label">Clean price</div>', unsafe_allow_html=True)
-        st.markdown(f'<div class="desk-metric">{fmt_price(result.fair_price_clean)}</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="desk-metric">{fmt_price(result.fair_price_clean)}</div>',
+            unsafe_allow_html=True,
+        )
         st.caption(fmt_rupees_per_100(result.fair_price_clean))
     with m3:
         st.markdown('<div class="desk-metric-label">Dirty / accrued</div>', unsafe_allow_html=True)
@@ -184,5 +205,5 @@ def render_valuation_card(ctx: DeskContext) -> None:
                 ]
             )
             st.dataframe(comps, hide_index=True, use_container_width=True)
-        elif result.status is not ValuationStatus.ABSTAIN:
+        else:
             st.caption("No peer prints matched the rating / tenor / sector filters before as-of.")

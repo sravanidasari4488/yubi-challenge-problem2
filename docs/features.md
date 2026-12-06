@@ -6,6 +6,7 @@ Build the panel with:
 
 ```python
 from yubi_valuation.features import build_panel
+
 panel = build_panel(trades, bond_master)  # optional gsec_path=...
 ```
 

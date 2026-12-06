@@ -67,9 +67,7 @@ def test_long_run_miscoverage_converges_to_alpha_under_known_shift(gamma: float)
     ``|mean(err) - alpha| <= (max(alpha_1, 1 - alpha_1) + gamma) / (gamma * T)``.
     """
     n_days = 900
-    y_true, y_hat, sigma, keys, days = _shifted_stream(
-        n_days, 40, shift_day=300, scale_after=3.0
-    )
+    y_true, y_hat, sigma, keys, days = _shifted_stream(n_days, 40, shift_day=300, scale_after=3.0)
     fitted = _calibration()
     lo, hi, state = apply_aci_path(
         fitted, y_hat, sigma, keys, y_true, days=days, state=init_aci(alpha=ALPHA, gamma=gamma)
@@ -90,9 +88,7 @@ def test_long_run_miscoverage_converges_to_alpha_under_known_shift(gamma: float)
 
 def test_static_conformal_fails_under_the_same_shift_and_aci_recovers() -> None:
     n_days = 900
-    y_true, y_hat, sigma, keys, days = _shifted_stream(
-        n_days, 40, shift_day=300, scale_after=3.0
-    )
+    y_true, y_hat, sigma, keys, days = _shifted_stream(n_days, 40, shift_day=300, scale_after=3.0)
     fitted = _calibration()
     static, _ = predict_mondrian(fitted, y_hat, sigma, keys, alpha=ALPHA)
     y = y_true.to_numpy()
