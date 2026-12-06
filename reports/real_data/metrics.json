@@ -114,5 +114,212 @@
     "abstained_bonds": 1008,
     "total_bonds": 4088,
     "headline": "ABSTAINS on 24.7% of traded bonds (1,008 of 4,088) and 5.2% of trades (20,661 of 400,542); 5,360 of 42,879 trade rows. Unsupported instruments are not valued and are not in any error metric."
-  }
+  },
+  "cold_start_calibration_curve": [
+    {
+      "nominal": "0.50",
+      "coverage": "0.381",
+      "mean_width_pct": "0.818",
+      "winkler": "2.162",
+      "pinball": "0.2703",
+      "n": "796.0"
+    },
+    {
+      "nominal": "0.80",
+      "coverage": "0.721",
+      "mean_width_pct": "1.645",
+      "winkler": "3.355",
+      "pinball": "0.1677",
+      "n": "796.0"
+    },
+    {
+      "nominal": "0.90",
+      "coverage": "0.832",
+      "mean_width_pct": "2.234",
+      "winkler": "4.512",
+      "pinball": "0.1128",
+      "n": "796.0"
+    },
+    {
+      "nominal": "0.95",
+      "coverage": "0.913",
+      "mean_width_pct": "2.905",
+      "winkler": "6.003",
+      "pinball": "0.0750",
+      "n": "796.0"
+    }
+  ],
+  "paired_bootstrap_pretest": [
+    {
+      "staleness_bucket": "1d",
+      "n": "4168",
+      "n_isins": "1024",
+      "mae_bps_GBM_anchored": "38.4",
+      "mae_bps_B1": "41.4",
+      "diff_bps": "-3.0",
+      "ci95_lo": "-4.2",
+      "ci95_hi": "-1.8",
+      "verdict": "GBM_anchored better",
+      "cluster_ci95_lo": "-4.2",
+      "cluster_ci95_hi": "-1.9",
+      "cluster_verdict": "GBM_anchored better"
+    },
+    {
+      "staleness_bucket": "2_3d",
+      "n": "2181",
+      "n_isins": "935",
+      "mae_bps_GBM_anchored": "40.6",
+      "mae_bps_B1": "43.6",
+      "diff_bps": "-3.0",
+      "ci95_lo": "-4.9",
+      "ci95_hi": "-1.1",
+      "verdict": "GBM_anchored better",
+      "cluster_ci95_lo": "-4.8",
+      "cluster_ci95_hi": "-1.2",
+      "cluster_verdict": "GBM_anchored better"
+    },
+    {
+      "staleness_bucket": "4_10d",
+      "n": "763",
+      "n_isins": "597",
+      "mae_bps_GBM_anchored": "57.7",
+      "mae_bps_B1": "50.7",
+      "diff_bps": "7.0",
+      "ci95_lo": "3.5",
+      "ci95_hi": "10.5",
+      "verdict": "B1 better",
+      "cluster_ci95_lo": "3.3",
+      "cluster_ci95_hi": "10.6",
+      "cluster_verdict": "B1 better"
+    },
+    {
+      "staleness_bucket": "10plus",
+      "n": "368",
+      "n_isins": "365",
+      "mae_bps_GBM_anchored": "55.6",
+      "mae_bps_B1": "47.1",
+      "diff_bps": "8.4",
+      "ci95_lo": "3.8",
+      "ci95_hi": "12.8",
+      "verdict": "B1 better",
+      "cluster_ci95_lo": "3.5",
+      "cluster_ci95_hi": "13.1",
+      "cluster_verdict": "B1 better"
+    },
+    {
+      "staleness_bucket": "never",
+      "n": "0",
+      "n_isins": "0",
+      "mae_bps_GBM_anchored": "n/a",
+      "mae_bps_B1": "n/a",
+      "diff_bps": "n/a",
+      "ci95_lo": "n/a",
+      "ci95_hi": "n/a",
+      "verdict": "n/a",
+      "cluster_ci95_lo": "n/a",
+      "cluster_ci95_hi": "n/a",
+      "cluster_verdict": "n/a"
+    },
+    {
+      "staleness_bucket": "ALL",
+      "n": "7480",
+      "n_isins": "1487",
+      "mae_bps_GBM_anchored": "41.8",
+      "mae_bps_B1": "43.3",
+      "diff_bps": "-1.4",
+      "ci95_lo": "-2.4",
+      "ci95_hi": "-0.5",
+      "verdict": "GBM_anchored better",
+      "cluster_ci95_lo": "-2.4",
+      "cluster_ci95_hi": "-0.5",
+      "cluster_verdict": "GBM_anchored better"
+    }
+  ],
+  "paired_bootstrap_test": [
+    {
+      "staleness_bucket": "1d",
+      "n": "2449",
+      "n_isins": "847",
+      "mae_bps_GBM_anchored": "39.7",
+      "mae_bps_B1": "44.1",
+      "diff_bps": "-4.4",
+      "ci95_lo": "-5.9",
+      "ci95_hi": "-2.8",
+      "verdict": "GBM_anchored better",
+      "cluster_ci95_lo": "-6.1",
+      "cluster_ci95_hi": "-2.7",
+      "cluster_verdict": "GBM_anchored better"
+    },
+    {
+      "staleness_bucket": "2_3d",
+      "n": "813",
+      "n_isins": "739",
+      "mae_bps_GBM_anchored": "40.1",
+      "mae_bps_B1": "43.4",
+      "diff_bps": "-3.3",
+      "ci95_lo": "-6.2",
+      "ci95_hi": "-0.7",
+      "verdict": "GBM_anchored better",
+      "cluster_ci95_lo": "-6.2",
+      "cluster_ci95_hi": "-0.5",
+      "cluster_verdict": "GBM_anchored better"
+    },
+    {
+      "staleness_bucket": "4_10d",
+      "n": "354",
+      "n_isins": "349",
+      "mae_bps_GBM_anchored": "50.6",
+      "mae_bps_B1": "54.9",
+      "diff_bps": "-4.3",
+      "ci95_lo": "-10.0",
+      "ci95_hi": "1.2",
+      "verdict": "not significant",
+      "cluster_ci95_lo": "-9.7",
+      "cluster_ci95_hi": "1.0",
+      "cluster_verdict": "not significant"
+    },
+    {
+      "staleness_bucket": "10plus",
+      "n": "163",
+      "n_isins": "163",
+      "mae_bps_GBM_anchored": "54.2",
+      "mae_bps_B1": "49.3",
+      "diff_bps": "5.0",
+      "ci95_lo": "-1.9",
+      "ci95_hi": "11.0",
+      "verdict": "not significant",
+      "cluster_ci95_lo": "-2.3",
+      "cluster_ci95_hi": "11.4",
+      "cluster_verdict": "not significant"
+    },
+    {
+      "staleness_bucket": "never",
+      "n": "0",
+      "n_isins": "0",
+      "mae_bps_GBM_anchored": "n/a",
+      "mae_bps_B1": "n/a",
+      "diff_bps": "n/a",
+      "ci95_lo": "n/a",
+      "ci95_hi": "n/a",
+      "verdict": "n/a",
+      "cluster_ci95_lo": "n/a",
+      "cluster_ci95_hi": "n/a",
+      "cluster_verdict": "n/a"
+    },
+    {
+      "staleness_bucket": "ALL",
+      "n": "3779",
+      "n_isins": "1222",
+      "mae_bps_GBM_anchored": "41.4",
+      "mae_bps_B1": "45.2",
+      "diff_bps": "-3.7",
+      "ci95_lo": "-5.1",
+      "ci95_hi": "-2.5",
+      "verdict": "GBM_anchored better",
+      "cluster_ci95_lo": "-5.1",
+      "cluster_ci95_hi": "-2.5",
+      "cluster_verdict": "GBM_anchored better"
+    }
+  ],
+  "cold_start_coverage_verdict": "* stale / `reconciled_only` (n=776): 0.884, -1.6 points from target: **on target**.\n* stale / `all_supported` (n=1165): 0.903, 0.3 points from target: **on target**.\n* cold_start / `reconciled_only` (n=529): 0.864, -3.6 points from target: **UNDER-COVERS (intervals too narrow)**.\n* cold_start / `all_supported` (n=796): 0.851, -4.9 points from target: **UNDER-COVERS (intervals too narrow)**.\n\nThe cold-start intervals are too narrow and this run does not fix it. Likely cause (untested hypothesis, not verified): the bonds used to calibrate the cold-start model were also in its training rows (on earlier days), while the TEST cold-start bonds were never seen, so calibration residuals understate TEST residuals. Calibrating on a second set of bonds held out of training would test that explanation."
 }

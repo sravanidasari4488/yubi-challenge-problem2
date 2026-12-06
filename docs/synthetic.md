@@ -53,11 +53,12 @@ NSDL (median 8, mean ~98, p90 ~151).
 
 Constants live in `yubi_valuation.synthetic.calibrate`. When a real `trades`
 frame is available, `empirical_trade_distribution` recomputes the same quantiles;
-`summarise_match` writes the side-by-side table used in `reports/stress.md`.
+`summarise_match` writes the side-by-side calibration check used by the stress suite.
 
 ## Stress scenarios
 
-Implemented in `yubi_valuation.synthetic.stress` and reported in `reports/stress.md`:
+Implemented in `yubi_valuation.synthetic.stress` and reported in
+`reports/benchmarks.md` (single stress source):
 
 1. **baseline** — calibrated quiet market; calibration-error reference.
 2. **rate_shock** — parallel +100 bp mid-window; watch coverage drop and ACI recovery.
@@ -74,8 +75,10 @@ path, against `true_fair_yield_pct`.
 ## Reproducing the report
 
 ```text
-python -m yubi_valuation.synthetic.report
+make bench
+# or: python -m yubi_valuation bench
 ```
 
-writes `reports/stress.md`. Tests under `tests/synthetic/` and `tests/stress/` use
-smaller worlds (`quick=True`) and assert invariants, not brittle point estimates.
+writes / refreshes the SYNTHETIC stress block inside `reports/benchmarks.md`.
+Tests under `tests/synthetic/` and `tests/stress/` use smaller worlds
+(`quick=True`) and assert invariants, not brittle point estimates.

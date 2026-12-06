@@ -12,8 +12,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+# libgomp1 unpinned: Debian patch versions churn on mirrors; see README.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends libgomp1=12.2.0-14+deb12u1 \
+    && apt-get install --yes --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.lock ./

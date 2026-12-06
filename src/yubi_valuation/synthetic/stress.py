@@ -1,9 +1,7 @@
 r"""Stress-suite runners: scenario → synthetic world → truth-calibrated metrics.
 
-Each scenario is documented in :mod:`yubi_valuation.synthetic.report` /
-``reports/stress.md``. Tests under ``tests/stress/`` assert invariants (coverage
-drops under a rate shock, ACI alpha falls after misses, new-issuer rows are
-present, etc.) rather than brittle point numbers.
+Stress metrics are published in ``reports/benchmarks.md`` (single source). Tests
+under ``tests/stress/`` assert invariants rather than brittle point numbers.
 """
 
 from __future__ import annotations
@@ -49,7 +47,9 @@ BENCH_N_BONDS = 500
 BENCH_N_DAYS = 120
 BENCH_N_TEST = 15
 BENCH_N_CALIBRATION = 10
-BENCH_SEEDS = (0, 1, 2, 3, 4)
+# Five seeds (0–4) took well over 10 minutes on this machine (~45 min for the full
+# bench). The published run uses three seeds; the report states the count.
+BENCH_SEEDS = (0, 1, 2)
 MIN_COVERAGE_N = 100
 
 
@@ -103,6 +103,7 @@ def run_scenario(
     n_test: int | None = None,
     n_calibration: int | None = None,
     size: str = "default",
+    robust_train: bool = True,
 ) -> StressCaseResult:
     """Simulate one named scenario and evaluate intervals against truth."""
     if scenario not in SCENARIO_ORDER:
@@ -119,6 +120,7 @@ def run_scenario(
         n_test=n_test,
         n_calibration=n_calibration,
         min_group_size=15,
+        robust_train=robust_train,
     )
     extras: dict[str, float | str | int] = {
         "n_bonds": int(world.master["isin"].nunique()),
@@ -174,6 +176,9 @@ def run_scenario(
         extras["trade_rate_ratio"] = float(post_rate / pre_rate) if pre_rate > 0 else float("nan")
     if scenario == "adversarial":
         extras["n_flagged_outliers"] = int(world.trades["is_yield_outlier"].sum())
+        extras["robust_train"] = int(robust_train)
+    extras["coverage_vs_prints"] = float(result.coverage_vs_prints)
+    extras["robust_train"] = int(result.robust_train)
     if scenario == "baseline":
         match = summarise_match(world.trades)
         extras["calib_days_p50_sim"] = float(
@@ -205,7 +210,7 @@ def run_stress_suite(
 
 
 def results_table(results: list[StressCaseResult]) -> pd.DataFrame:
-    """Flat summary table for ``reports/stress.md``."""
+    """Flat summary table for the stress block of ``reports/benchmarks.md``."""
     rows = []
     for r in results:
         e = r.eval
@@ -221,6 +226,7 @@ def results_table(results: list[StressCaseResult]) -> pd.DataFrame:
                 "b1_mae_vs_truth_bps": e.b1_mae_vs_truth_bps,
                 "b3_mae_vs_truth_bps": e.b3_mae_vs_truth_bps,
                 "share_infinite": e.share_infinite,
+                "robust_train": e.robust_train,
                 "notes": "; ".join(e.notes) if e.notes else "",
                 **{
                     f"x_{k}": v

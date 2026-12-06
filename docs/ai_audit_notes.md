@@ -175,8 +175,8 @@ Mistakes Cursor made in this step (caught and fixed before / during the redesign
 - **Symptom:** `GBM_residual` MAE 66 bps vs B1 48 bps on STALE all-supported.
 - **Root cause:** Design choice, not a leak. When a recent print exists, carry-forward is
   a strong baseline; a B3 residual model does not automatically beat it.
-- **Fix (this step):** Anchored residual Â market-adjusted last yield within `N` days,
-  else B3 Â with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
+- **Fix (this step):** Anchored residual ÃÂ market-adjusted last yield within `N` days,
+  else B3 ÃÂ with `N` chosen on pre-test rolling-origin folds only. Run 1 archived as
   `reports/model_vs_baselines_run1.md`.
 
 ### 4. Liquidity coverage presented without a minimum-n rule (run 1)
@@ -350,24 +350,24 @@ All numbers in this section are from pre-test folds (train + calibration days) o
   `(as_of, segment, isin)`. `value_batch` predicts and prices once per distinct
   ISIN, then expands to request order.
 
-### 18. Benchmarks mixed datasets and tiny-sample “evidence”
+### 18. Benchmarks mixed datasets and tiny-sample âevidenceâ
 
 - **Symptom:** `reports/benchmarks.md` printed STALE/COLD accuracy and calibration
-  tables on n≈24 synthetic TEST rows next to latency numbers, without labelling
+  tables on nâ24 synthetic TEST rows next to latency numbers, without labelling
   them as SYNTHETIC, and had no committed REAL-DATA section. Coverage claims
   appeared for stress scenarios with too few rows. Train memory used tracemalloc
   (Python allocations only), not peak RSS.
-- **Fix:** Split REAL-DATA (`make real-data` → `reports/real_data/`, quoted into
+- **Fix:** Split REAL-DATA (`make real-data` â `reports/real_data/`, quoted into
   the bench report) from SYNTHETIC (`make bench`). Removed tiny-sample accuracy /
-  calibration tables from the SYNTHETIC bench. Stress uses 500×120 worlds, 5 seeds,
-  mean±sd and Wilson 95% CIs; n_test_mean < 100 → `insufficient sample`. Stress
+  calibration tables from the SYNTHETIC bench. Stress uses 500Ã120 worlds, 5 seeds,
+  meanÂ±sd and Wilson 95% CIs; n_test_mean < 100 â `insufficient sample`. Stress
   table adds B1/B3 MAE vs true yield. Peak RSS replaces tracemalloc. Scale is
   measured at ~4k and ~40k (extrapolate 40k if over the wall).
 
 ### 19. Wilson CI used a stricter cover count than reported coverage
 
 - **Symptom:** First full multi-seed bench printed Wilson intervals far below the
-  mean coverage (e.g. coverage 0.83 with Wilson ≈0.39) because `n_covered_truth`
+  mean coverage (e.g. coverage 0.83 with Wilson â0.39) because `n_covered_truth`
   required finite bounds, while `empirical_coverage` treats ACI infinite intervals
   as covered.
 - **Fix:** Count covered rows with the same NaN/infinite rules as
@@ -389,3 +389,19 @@ All numbers in this section are from pre-test folds (train + calibration days) o
 - **Fix:** `app/demo.py` loads `data/sample`, fits with `design_defaults`, values a
   batch on the last sample day, and prints a timed summary. Dockerfile runs as
   non-root `appuser`.
+
+### 22. This pass: overlapping benches, a 5-seed override, a timing flake
+
+- **Symptom:** A bench started from this session printed `40 jobs ... 5 seeds` even though `BENCH_SEEDS = (0, 1, 2)`. Stopping it showed two `python -m yubi_valuation bench` command lines (the venv launcher and the base interpreter) and eight orphaned `spawn_main` workers. An earlier session had also left two benches running at once; one was killed mid-stress after about 48 minutes and did not rewrite `reports/benchmarks.md`.
+- **Root cause:** `run_benchmark` hardcoded `stress_seeds = (0, 1, 2, 3, 4)` and ignored `BENCH_SEEDS`. Five seeds are about 45 minutes here, so that run could not finish inside the time box. `make` is not on PATH, so the Makefile recipe was invoked as `.venv\Scripts\python -u -m yubi_valuation bench`.
+- **Fix:** Point `run_benchmark` at `BENCH_SEEDS`, kill the 5-seed process and its workers, then run the recipe once. That run used 24 jobs, seeds `(0, 1, 2)`, exit 0, about 24.0 minutes, and wrote `reports/benchmarks.md`.
+- **Other wrong output this pass:** `make test` once was 511 passed, 1 failed. The failure was Hypothesis `DeadlineExceeded` on `test_every_evidence_route_recovers_the_true_face_and_price` (343 ms over a 200 ms deadline; the rerun was 82 ms). Only that test got `@settings(deadline=None)`; it then passed. The full suite was not run again. The cold-start block in the new bench report scores `n_score = 1` on the 48-bond latency world (`coverage without = 0.000`, `with = 1.000`). That is one row, not a coverage estimate. It was left as printed; the stress table and the adversarial before/after table (width 5,175.6 bps before, 81.6 bps after, seeds 0–2) are the published numbers. (Corrected in §23.)
+
+### 23. A verdict from n=1, and "near nominal" for 92–96% coverage
+
+- **Symptom 1:** The SYNTHETIC bench printed a cold-start leave-ISIN verdict ("raises coverage toward the nominal target") from `n_score = 1` (coverage 0.000 vs 1.000). One row supports no verdict.
+- **Fix 1:** `bench/report.py` no longer renders coverage or a verdict for that diagnostic. It prints "insufficient sample (n=N)" with N taken from the measurement, and points to the REAL-DATA summary. The real-data cold-start verdict stays as under-covers (85.1% at the 90% target); its "likely cause" is now labelled an untested hypothesis in `bench/real_data.py`, `summary.md` and `metrics.json`.
+- **Symptom 2:** The stress explanation said `coverage_vs_prints` was "near nominal". It is 92.2–96.3%, above the 90% nominal; vs truth is 83.5–84.5%. Neither equals 90%. The text also asserted a cause (print noise smaller than residual to fair yield) that was never tested.
+- **Fix 2:** The generator now computes both ranges from the stress table, says the cause is not verified, and gives the leading hypothesis as untested: a persistent bond-specific liquidity premium in prints that the true fair yield excludes. The test would be a zero-premium world; it has not been run.
+- **Also added:** a latency line (measured on the 48-bond synthetic world, not the 4,088-bond real universe) and a throughput line (timings vary, 4k–14k valuations/s at batch 100,000).
+- **Caveat:** `make bench` was not re-run in this pass (instruction). `reports/benchmarks.md` was patched to the generator's exact wording; the 3-seed numbers in it are unchanged. The next `make bench` will regenerate it from the code.

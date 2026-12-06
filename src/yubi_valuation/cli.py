@@ -134,7 +134,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     run.add_argument("--data", type=Path, default=DEFAULT_SAMPLE)
     run.add_argument("--out", type=Path, default=DEFAULT_RUN_OUT)
-    run.add_argument("--batch-size", type=int, default=25)
+    run.add_argument(
+        "--batch-size",
+        type=int,
+        default=12,
+        help="max size of the stratified demo batch (default 12)",
+    )
     run.set_defaults(handler=_cmd_run)
 
     bench = subparsers.add_parser(

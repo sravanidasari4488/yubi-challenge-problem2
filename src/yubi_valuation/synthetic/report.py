@@ -1,9 +1,8 @@
-r"""Render ``reports/stress.md`` from :func:`run_stress_suite` output.
+r"""Stress markdown helpers (tests) — published stress lives in ``reports/benchmarks.md``.
 
-Numbers in the report always come from a deterministic seeded run — never
-hand-typed. Regenerate with::
-
-    python -m yubi_valuation.synthetic.report
+``make bench`` is the single stress source. This module still exposes
+``render_stress_markdown`` for unit tests. A second stress file is not written,
+so published numbers cannot disagree with ``reports/benchmarks.md``.
 """
 
 from __future__ import annotations
@@ -13,213 +12,80 @@ from pathlib import Path
 from yubi_valuation.synthetic.calibrate import (
     NSDL_TRADES_PER_BOND_QUANTILES,
     default_nsdl_calibration,
-    summarise_match,
 )
-from yubi_valuation.synthetic.simulate import ScenarioSpec, SimConfig, simulate_market
 from yubi_valuation.synthetic.stress import StressCaseResult, results_table, run_stress_suite
-from yubi_valuation.synthetic.universe import UniverseConfig
 
-DEFAULT_REPORT = Path("reports/stress.md")
-
-
-def _num(x: object) -> float | int | None:
-    """Coerce extras values to a number for formatting."""
-    if x is None or isinstance(x, bool):
-        return None
-    if isinstance(x, (int, float)):
-        return x
-    return None
+DEFAULT_REPORT = Path("reports/benchmarks.md")
 
 
-def _fmt(x: float | int | None, digits: int = 3) -> str:
+def _fmt(x: float | None, digits: int = 3) -> str:
     if x is None:
         return "-"
     try:
-        v = float(x)
+        import math
+
+        if isinstance(x, float) and (math.isnan(x) or math.isinf(x)):
+            return "-"
+    except Exception:
+        pass
+    return f"{float(x):.{digits}f}"
+
+
+def _num(x: object) -> float | None:
+    try:
+        return float(x)  # type: ignore[arg-type]
     except (TypeError, ValueError):
-        return "-"
-    if v != v:  # NaN
-        return "-"
-    if abs(v) >= 100:
-        return f"{v:.1f}"
-    return f"{v:.{digits}f}"
-
-
-def _scenario_blurb(name: str, case: StressCaseResult) -> list[str]:
-    e = case.eval
-    lines = [
-        f"### `{name}`",
-        "",
-        f"- Coverage vs **truth**: {_fmt(e.coverage_vs_truth)} "
-        f"(vs noisy prints: {_fmt(e.coverage_vs_prints)}).",
-        f"- Mean interval width: {_fmt(e.mean_width_bps, 1)} bps; "
-        f"MAE vs truth {_fmt(e.mae_vs_truth_bps, 1)} bps.",
-        f"- Share infinite intervals: {_fmt(e.share_infinite)}.",
-    ]
-    if e.notes:
-        lines.append(f"- Notes: {'; '.join(e.notes)}.")
-    x = case.extras
-    if name == "rate_shock":
-        lines.append(
-            f"- Day-path: coverage first/second half of TEST "
-            f"{_fmt(_num(x.get('coverage_first_half')))} / "
-            f"{_fmt(_num(x.get('coverage_second_half')))}; "
-            f"ACI alpha {_fmt(_num(x.get('alpha_start')))} -> "
-            f"{_fmt(_num(x.get('alpha_end')))}."
-        )
-        lines.append(
-            "- Expectation: a parallel +100 bp mid-window shock undercovers on impact; "
-            "ACI should lower alpha (widen intervals) over subsequent TEST days."
-        )
-    elif name == "rating_downgrade":
-        lines.append(
-            "- A subset of bonds is cut by two notches mid-window. Coverage vs truth "
-            "flags whether the model / intervals track the credit jump or lag on stale anchors."
-        )
-    elif name == "new_issuer":
-        lines.append(
-            f"- New issuer bonds: {x.get('n_new_issuer_bonds', '-')}; "
-            f"TEST rows for them: {x.get('n_new_issuer_test_rows', '-')}."
-        )
-        lines.append(
-            "- Cold-start path: no own history for the new ISINs; intervals should stay "
-            "honest (wide) rather than over-confident."
-        )
-    elif name == "stale_90d":
-        lines.append(
-            f"- Silent ISIN `{x.get('stale_isin', '-')}`; "
-            f"calendar days to first trade: {x.get('days_to_first_trade', '-')}."
-        )
-        lines.append(
-            "- Stresses the carry-anchor + staleness features; width should expand for the "
-            "silent bond once it reappears."
-        )
-    elif name == "liquidity_crunch":
-        lines.append(
-            f"- Trade-row rate post/pre crunch: {_fmt(_num(x.get('trade_rate_ratio')))} "
-            f"(target crunch factor 0.20)."
-        )
-        lines.append(
-            "- With 80% fewer prints, peer and own-history features thin out; coverage may "
-            "dip and widths should rise."
-        )
-    elif name == "adversarial":
-        lines.append(f"- Contaminated TRAIN prints flagged: {x.get('n_flagged_outliers', '-')}.")
-        lines.append(
-            "- Fat-finger jumps and wash-trade clusters are fed into training only. "
-            "A robust fit keeps TEST coverage near nominal; a brittle one either collapses "
-            "coverage or blows widths up (both failure modes are reported)."
-        )
-    elif name == "baseline":
-        lines.append(
-            f"- Illiquidity calibration check: simulated days-traded p50="
-            f"{_fmt(_num(x.get('calib_days_p50_sim')), 1)} vs NSDL target "
-            f"{_fmt(_num(x.get('calib_days_p50_target')), 1)} (window-scaled)."
-        )
-    lines.append("")
-    return lines
+        return None
 
 
 def render_stress_markdown(results: list[StressCaseResult]) -> str:
-    """Full ``reports/stress.md`` body."""
+    """Compact stress table for tests; production stress is in ``benchmarks.md``."""
     table = results_table(results)
     lines: list[str] = [
-        "# Stress suite — synthetic market with known fair yields",
+        "# Stress suite (test render)",
         "",
-        "Generated by `python -m yubi_valuation.synthetic.report`. Every number below "
-        "comes from a seeded run of `yubi_valuation.synthetic.stress.run_stress_suite`; "
-        "do not edit by hand.",
+        "Published stress metrics live in `reports/benchmarks.md` only.",
         "",
-        "## Why synthetic truth",
+        f"Nominal coverage target: **90%** (alpha=0.10). "
+        f"NSDL trades-per-bond p50 reference = "
+        f"{NSDL_TRADES_PER_BOND_QUANTILES['p50']:.0f} "
+        f"({default_nsdl_calibration().source}).",
         "",
-        "Real NSDL prints are noisy. The generator builds a Nelson-Siegel base curve with "
-        "random-walk factors, rating spreads driven by a latent stress factor, issuer "
-        "random effects and liquidity premia, then observes trades as "
-        "`true fair yield + microstructure noise`. Intervals are scored against the "
-        "**known fair yield**, so we measure calibration error rather than noise-fitting.",
-        "",
-        "## Illiquidity calibration to NSDL",
-        "",
-        "Daily Poisson intensities are matched to the published days-traded distribution "
-        "in `docs/data_quality.md` §6 (see `docs/synthetic.md`). "
-        f"Reference trades-per-bond median = "
-        f"{NSDL_TRADES_PER_BOND_QUANTILES['p50']:.0f}; "
-        f"calibration source = `{default_nsdl_calibration().source}`.",
-        "",
-        "## Summary table",
-        "",
-        "| scenario | n_test | cov vs truth | cov vs prints | width_bps | "
-        "MAE_truth_bps | B1_MAE | B3_MAE | pct_inf |",
-        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
+        "| scenario | n_test | cov_vs_truth | cov_vs_prints | width_bps |",
+        "|---|---:|---:|---:|---:|",
     ]
-    for _, row in table.iterrows():
+    for r in table.itertuples():
         lines.append(
-            f"| {row['scenario']} | {int(row['n_test'])} | "
-            f"{_fmt(row['coverage_vs_truth'])} | {_fmt(row['coverage_vs_prints'])} | "
-            f"{_fmt(row['mean_width_bps'], 1)} | {_fmt(row['mae_vs_truth_bps'], 1)} | "
-            f"{_fmt(row['b1_mae_vs_truth_bps'], 1)} | {_fmt(row['b3_mae_vs_truth_bps'], 1)} | "
-            f"{_fmt(row['share_infinite'])} |"
-        )
-    lines.extend(["", "## Scenarios", ""])
-    by_name = {r.scenario: r for r in results}
-    for name in (
-        "baseline",
-        "rate_shock",
-        "rating_downgrade",
-        "new_issuer",
-        "stale_90d",
-        "liquidity_crunch",
-        "adversarial",
-    ):
-        if name in by_name:
-            lines.extend(_scenario_blurb(name, by_name[name]))
-
-    # Small calibration appendix from a dedicated baseline world.
-    world = simulate_market(
-        SimConfig(
-            n_days=31,
-            seed=7,
-            universe=UniverseConfig(n_bonds=200, n_issuers=40),
-        ),
-        scenario=ScenarioSpec(name="baseline"),
-    )
-    match = summarise_match(world.trades)
-    lines.extend(
-        [
-            "## Appendix: trade-count match (baseline, n_bonds=200, 31 days)",
-            "",
-            "| measure | stat | simulated | NSDL target |",
-            "|---|---|---:|---:|",
-        ]
-    )
-    for _, row in match.iterrows():
-        lines.append(
-            f"| {row['measure']} | {row['stat']} | "
-            f"{_fmt(row['simulated'], 2)} | {_fmt(row['nsdl_target'], 2)} |"
+            f"| {r.scenario} | {int(r.n_test)} | {_fmt(float(r.coverage_vs_truth))} | "
+            f"{_fmt(float(r.coverage_vs_prints))} | {_fmt(float(r.mean_width_bps), 1)} |"
         )
     lines.append("")
     return "\n".join(lines)
 
 
 def write_stress_report(
-    path: Path | str = DEFAULT_REPORT,
     *,
-    seed: int = 0,
+    path: Path | None = None,
     quick: bool = False,
+    seed: int = 0,
 ) -> Path:
-    """Run the suite and write the markdown report."""
-    results = run_stress_suite(seed=seed, quick=quick)
-    text = render_stress_markdown(results)
-    out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(text, encoding="utf-8")
-    return out
+    """Refuse to write a second stress report; point at ``benchmarks.md``."""
+    del quick, seed
+    target = Path(path) if path is not None else DEFAULT_REPORT
+    raise RuntimeError(
+        f"Stress metrics are published only in {target}. Run `make bench`. "
+        "A second stress file is not written."
+    )
 
 
-def main() -> int:
-    """CLI: regenerate ``reports/stress.md``."""
-    path = write_stress_report(quick=False)
-    print(f"wrote {path}")
+def main(argv: list[str] | None = None) -> int:
+    """CLI: explain that stress is published via ``make bench``."""
+    del argv
+    print(
+        "Stress metrics are published only in reports/benchmarks.md. "
+        "Run: python -m yubi_valuation bench  (or make bench).",
+        flush=True,
+    )
     return 0
 
 

@@ -16,13 +16,18 @@ make lint           # ruff + mypy
 
 **Live desk (sample data only, no NSDL secrets):** https://yubi-illiquid-desk.onrender.com
 
+The free-tier Render service may take about a minute to wake on first load after idle.
+
 Requires GNU Make, Python 3.11, and Docker for `make run`.
 
 **Measured `make run` wall clock** (12th Gen Intel Core i5-1235U, Docker Desktop,
-warm image layers, container `--network none`): **7.0 s**. Demo internals inside the
-container ≈ 3.0 s (load 0.6 s + fit 2.0 s + value 0.3 s). Budget: under 3 minutes on a
-laptop with no network during the container run. A cold first `docker build` additionally
-needs the digest-pinned base image already present locally (no registry pull at run time).
+warm image layers, container `--network none`): **8.1 s**. Demo internals inside the
+container ≈ 4.9 s (load 0.7 s + fit 2.1 s + stratified value 0.9 s). Budget: under 3
+minutes on a laptop with no network during the container run. A cold first
+`docker build` additionally needs the digest-pinned base image already present locally
+(no registry pull at run time).
+
+The full test suite (`make test`) takes about **3.5 minutes**; `make run` takes seconds.
 
 ## Architecture
 
@@ -69,7 +74,7 @@ render.yaml     Render Blueprint for the desk
 | --- | --- |
 | `make setup` | Create `.venv` from `requirements-dev.lock` (`--require-hashes`) |
 | `make lint` / `make test` | Ruff + mypy; pytest with invariant summary |
-| `make run` | `docker build` then `docker run --network none` → same demo as `python -m yubi_valuation run` |
+| `make run` | `docker build` then `docker run --network none` → stratified sample demo (`python -m yubi_valuation run`) |
 | `make bench` | SYNTHETIC latency/throughput/stress/scale → `reports/benchmarks.md` |
 | `make real-data` | Stamp `reports/real_data/` from full NSDL (no-op if `data/raw` absent) |
 | `make app` | Streamlit desk on `data/sample` (no NSDL) |
@@ -111,6 +116,10 @@ python -m yubi_valuation run --data data/sample --out data/processed/sample
 - Docker base image is pinned by digest; installs use `--require-hashes --only-binary :all:`;
   process runs as non-root `appuser`.
 - `PYTHONHASHSEED=0` in the image for deterministic hashing.
+- System package ``libgomp1`` (needed by LightGBM) is installed **without** a Debian
+  patch-version pin. Exact ``libgomp1=…`` revisions disappear from mirrors and break
+  rebuilds; the digest-pinned base image plus hash-locked wheels are the reproducibility
+  contract that matters.
 
 ## Trade-offs (what I prioritised / one more week)
 

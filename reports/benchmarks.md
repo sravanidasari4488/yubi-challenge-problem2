@@ -80,49 +80,73 @@ All latency, throughput, train-cost, stress and scale numbers below were **measu
 | trade rows | 333 |
 | panel rows | 333 |
 | trading days | 28 |
-| train time (s) | 1.12 |
-| train peak RSS (MiB) | 268.8 |
+| train time (s) | 1.85 |
+| train peak RSS (MiB) | 193.1 |
 | measured_on_this_machine | yes |
 
 ## SYNTHETIC BENCHMARK — single-valuation latency
 
 10,000 calls to `ValuationEngine.value` (cycled over 48 ISINs, as_of=2026-10-02).
 
+Single-valuation latency was measured in the 48-bond synthetic world, not on the 4,088-bond real universe.
+
 ![latency](bench_latency.png)
 
 | source | stat | ms |
 | --- | ---: | ---: |
-| SYNTHETIC | p50 | 21.46 |
-| SYNTHETIC | p95 | 71.24 |
-| SYNTHETIC | p99 | 103.9 |
-| SYNTHETIC | mean | 27.93 |
+| SYNTHETIC | p50 | 26.35 |
+| SYNTHETIC | p95 | 48.55 |
+| SYNTHETIC | p99 | 73.57 |
+| SYNTHETIC | mean | 30.70 |
 
 ## SYNTHETIC BENCHMARK — batch throughput
+
+Timings vary between runs on this laptop (4k-14k valuations/s at batch 100,000 across runs; the other benchmarks ran under contention).
 
 ![throughput](bench_throughput.png)
 
 | source | batch_size | seconds | valuations/s |
 | --- | ---: | ---: | ---: |
-| SYNTHETIC | 1 | 0.026 | 38.4 |
-| SYNTHETIC | 100 | 0.371 | 269.9 |
-| SYNTHETIC | 10000 | 1.020 | 9,807.5 |
-| SYNTHETIC | 100000 | 7.136 | 14,013.0 |
+| SYNTHETIC | 1 | 0.034 | 29.1 |
+| SYNTHETIC | 100 | 0.528 | 189.4 |
+| SYNTHETIC | 10000 | 1.677 | 5,963.8 |
+| SYNTHETIC | 100000 | 23.441 | 4,266.1 |
 
 ## SYNTHETIC BENCHMARK — stress-suite coverage
 
-Universe: **500 bonds x 120 trading days**, seeds `[0, 1, 2, 3, 4]`. Coverage is mean ± sd across seeds; Wilson 95% CI pools covered counts. Scenarios with mean n_test < 100 are labelled **insufficient sample** (no coverage claim). Tiny-sample accuracy/calibration tables (n<30) are intentionally omitted from the SYNTHETIC bench.
+Universe: **500 bonds x 120 trading days**, seeds `[0, 1, 2]` (seed count **3**, `BENCH_SEEDS`; five seeds exceeded ~10 minutes here, so the published bench uses three). **Nominal level: 90%** (alpha=0.10). Coverage is mean ± sd across seeds; Wilson 95% CI pools covered counts. Scenarios with mean n_test < 100 are labelled **insufficient sample** (no coverage claim). Tiny-sample accuracy/calibration tables (n<30) are intentionally omitted from the SYNTHETIC bench. This section is the single stress source.
+
+### Why coverage vs truth sits below the 90% target
+
+Observed coverage: vs **prints** 92.2%-96.3% (above the 90% nominal level, i.e. conservative); vs **truth** 83.5%-84.5% (below nominal). Neither equals 90%, in every scenario including `baseline`. Intervals are fit on noisy observed prints (`target_yield_pct`) and scored on the generator's known fair yield (`true_fair_yield_pct`).
+
+**The cause is not verified.** Leading hypothesis (untested): prints contain a persistent bond-specific liquidity premium that `true_fair_yield_pct` excludes, so the model sits closer to prints than to truth. That would over-cover prints and under-cover truth. A test would regenerate the world with the premium set to zero and check whether both coverages converge on nominal; that has not been run.
 
 ![stress](bench_stress_coverage.png)
 
-| source | scenario | n_test_mean | coverage_mean±sd | coverage_sd | wilson_95 | width_bps | model_MAE_bps | B1_MAE_bps | B3_MAE_bps | status |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| SYNTHETIC | baseline | 1,863.8 | 0.832 ± 0.005 | 0.005 | [0.824, 0.839] | 52.4 | 19.7 | 23.8 | 56.6 | ok |
-| SYNTHETIC | rate_shock | 1,863.8 | 0.850 ± 0.027 | 0.027 | [0.843, 0.857] | 97.2 | 18.7 | 24.3 | 56.6 | ok |
-| SYNTHETIC | rating_downgrade | 1,862.8 | 0.836 ± 0.003 | 0.003 | [0.828, 0.843] | 58.4 | 19.7 | 23.8 | 57.1 | ok |
-| SYNTHETIC | new_issuer | 1,885.6 | 0.829 ± 0.009 | 0.009 | [0.821, 0.836] | 54.8 | 19.6 | 23.6 | 56.4 | ok |
-| SYNTHETIC | stale_90d | 1,869.2 | 0.833 ± 0.003 | 0.003 | [0.825, 0.840] | 62.1 | 19.1 | 23.5 | 56.3 | ok |
-| SYNTHETIC | liquidity_crunch | 568.8 | 0.834 ± 0.013 | 0.013 | [0.820, 0.848] | 64.1 | 21.1 | 26.9 | 52.7 | ok |
-| SYNTHETIC | adversarial | 1,863.8 | 0.837 ± 0.008 | 0.008 | [0.829, 0.844] | 5,581.5 | 20.4 | 23.8 | 56.7 | ok |
+| source | scenario | n_test_mean | cov_vs_truth±sd | coverage_sd | cov_vs_prints | wilson_95 | width_bps | model_MAE_bps | B1_MAE_bps | B3_MAE_bps | status |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SYNTHETIC | baseline | 1,816.3 | 0.838 ± 0.004 | 0.004 | 0.963 | [0.828, 0.848] | 64.5 | 19.5 | 24.1 | 56.7 | ok |
+| SYNTHETIC | rate_shock | 1,816.3 | 0.845 ± 0.005 | 0.005 | 0.922 | [0.835, 0.854] | 72.7 | 19.2 | 24.5 | 56.7 | ok |
+| SYNTHETIC | rating_downgrade | 1,802.3 | 0.835 ± 0.004 | 0.004 | 0.962 | [0.825, 0.844] | 72.4 | 19.5 | 24.0 | 56.7 | ok |
+| SYNTHETIC | new_issuer | 1,862.7 | 0.835 ± 0.004 | 0.004 | 0.957 | [0.825, 0.845] | 69.2 | 19.1 | 23.8 | 56.5 | ok |
+| SYNTHETIC | stale_90d | 1,833.3 | 0.838 ± 0.004 | 0.004 | 0.963 | [0.828, 0.847] | 68.4 | 18.9 | 23.6 | 56.3 | ok |
+| SYNTHETIC | liquidity_crunch | 555.0 | 0.838 ± 0.002 | 0.002 | 0.958 | [0.819, 0.855] | 68.4 | 21.1 | 27.3 | 52.7 | ok |
+| SYNTHETIC | adversarial | 1,816.3 | 0.839 ± 0.001 | 0.001 | 0.962 | [0.829, 0.849] | 81.6 | 19.7 | 24.1 | 56.7 | ok |
+
+### Adversarial robustness (before / after)
+
+Fat-finger and wash-trade contamination hits TRAIN only. Before and after use the same seeds `[0, 1, 2]`. **before** = raw prints. **after** = peer-bucket winsorise of train/cal targets, MAD sigma floor, and capped conformal scores (synthetic stress path only; real-data point model / conformal method unchanged).
+
+| mode | n_test | cov_vs_truth | cov_vs_prints | width_bps | MAE_truth_bps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before | 1816 | 0.833 | 0.967 | 5,175.6 | 20.3 |
+| after | 1816 | 0.839 | 0.962 | 81.6 | 19.7 |
+
+### Cold-start leave-ISIN diagnostic: not reported here
+
+The SYNTHETIC bench does not report a cold-start coverage verdict. The leave-ISIN diagnostic scored n=1 row(s) on the 48-bond latency world: **insufficient sample (n=1)**, no coverage claim and no verdict. The REAL-DATA cold-start result is in `reports/real_data/summary.md`.
+
 
 ## SYNTHETIC BENCHMARK — scale analysis (~4,000 and ~40,000 ISINs)
 
@@ -132,15 +156,15 @@ Timed feature building, GBM inference and Mondrian conformal lookup. Both sizes 
 
 | source | n | stage | seconds | share | origin |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| SYNTHETIC | 4000 | features | 0.318 | 71.6% | measured |
-| SYNTHETIC | 4000 | gbm | 0.086 | 19.3% | measured |
-| SYNTHETIC | 4000 | conformal | 0.041 | 9.1% | measured |
-| SYNTHETIC | 40000 | features | 1.797 | 38.0% | measured |
-| SYNTHETIC | 40000 | gbm | 2.075 | 43.9% | measured |
-| SYNTHETIC | 40000 | conformal | 0.854 | 18.1% | measured |
+| SYNTHETIC | 4000 | features | 0.248 | 69.8% | measured |
+| SYNTHETIC | 4000 | gbm | 0.093 | 26.2% | measured |
+| SYNTHETIC | 4000 | conformal | 0.014 | 4.0% | measured |
+| SYNTHETIC | 40000 | features | 1.138 | 55.4% | measured |
+| SYNTHETIC | 40000 | gbm | 0.774 | 37.7% | measured |
+| SYNTHETIC | 40000 | conformal | 0.143 | 6.9% | measured |
 
 ### Proposed fixes (from the measured shares)
 
+- Feature building dominates: cache peer-bucket aggregates as-of each day and reuse them across ISINs; avoid rebuilding the high-grade curve per call.
 - GBM inference is material: vectorise batches (already the batch path), keep trees modest, and serve the LightGBM booster behind a warm feature store.
-- Conformal lookup grows with Mondrian groups: precompute quantile tables per group and alpha, and fall back to the pooled quantile without re-sorting scores.
 - Cross-cutting: materialise a daily feature store so single-isin latency skips peer scans; keep conformal q-tables in memory keyed by Mondrian group.

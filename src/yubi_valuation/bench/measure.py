@@ -67,6 +67,9 @@ class StressBenchResult:
     n_bonds: int
     n_days: int
     seeds: tuple[int, ...]
+    adversarial_compare: pd.DataFrame = field(default_factory=pd.DataFrame)
+    cold_start_diagnostic: dict[str, object] = field(default_factory=dict)
+    nominal_coverage: float = 1.0 - DEFAULT_ALPHA
 
 
 @dataclass
@@ -161,11 +164,13 @@ def measure_batch_throughput(
     return ThroughputResult(rows=pd.DataFrame(rows))
 
 
-def _stress_job(args: tuple[str, int, str]) -> dict[str, object]:
+def _stress_job(args: tuple[str, int, str, bool]) -> dict[str, object]:
     """Picklable worker for multi-process stress runs."""
-    scenario, seed, size = args
+    scenario, seed, size, robust_train = args
     logging.getLogger("yubi_valuation.uncertainty.mondrian").setLevel(logging.ERROR)
-    case = run_scenario(scenario, seed=seed, quick=False, size=size)
+    case = run_scenario(
+        scenario, seed=seed, quick=False, size=size, robust_train=robust_train
+    )
     e = case.eval
     return {
         "scenario": scenario,
@@ -173,11 +178,34 @@ def _stress_job(args: tuple[str, int, str]) -> dict[str, object]:
         "n_test": e.n_test,
         "n_covered_truth": e.n_covered_truth,
         "coverage_vs_truth": e.coverage_vs_truth,
+        "coverage_vs_prints": e.coverage_vs_prints,
         "mean_width_bps": e.mean_width_bps,
         "mae_vs_truth_bps": e.mae_vs_truth_bps,
         "b1_mae_vs_truth_bps": e.b1_mae_vs_truth_bps,
         "b3_mae_vs_truth_bps": e.b3_mae_vs_truth_bps,
+        "robust_train": e.robust_train,
     }
+
+
+def _adversarial_compare(raw: pd.DataFrame) -> pd.DataFrame:
+    """Mean width and coverage before (brittle) and after (robust), same seeds."""
+    rows: list[dict[str, object]] = []
+    for flag, mode in ((False, "before"), (True, "after")):
+        part = raw[(raw["scenario"] == "adversarial") & (raw["robust_train"].astype(bool) == flag)]
+        if part.empty:
+            continue
+        rows.append(
+            {
+                "mode": mode,
+                "n_seeds": int(len(part)),
+                "n_test": float(part["n_test"].mean()),
+                "coverage_vs_truth": float(part["coverage_vs_truth"].mean()),
+                "coverage_vs_prints": float(part["coverage_vs_prints"].mean()),
+                "width_bps": float(part["mean_width_bps"].mean()),
+                "mae_vs_truth_bps": float(part["mae_vs_truth_bps"].mean()),
+            }
+        )
+    return pd.DataFrame(rows)
 
 
 def measure_stress(
@@ -185,12 +213,16 @@ def measure_stress(
     seeds: tuple[int, ...] = BENCH_SEEDS,
     quick: bool = False,
     max_workers: int | None = None,
+    world: BenchWorld | None = None,
 ) -> StressBenchResult:
     """Run each scenario over ``seeds``; aggregate mean±sd and Wilson 95% CI."""
     size = "default" if quick else "bench"
     n_bonds = 36 if quick else BENCH_N_BONDS
     n_days = 28 if quick else BENCH_N_DAYS
-    jobs = [(name, int(seed), size) for name in SCENARIO_ORDER for seed in seeds]
+    # Suite rows use robust train. Brittle adversarial jobs share the same seeds
+    # so the before/after table is not a second sequential pass.
+    jobs = [(name, int(seed), size, True) for name in SCENARIO_ORDER for seed in seeds]
+    jobs += [("adversarial", int(seed), size, False) for seed in seeds]
     rows: list[dict[str, object]] = []
     if quick or len(jobs) == 1:
         for job in jobs:
@@ -210,8 +242,9 @@ def measure_stress(
                 row = fut.result()
                 rows.append(row)
                 cov = float(str(row["coverage_vs_truth"]))
+                tag = "" if job[3] else " brittle"
                 print(
-                    f"[bench]   stress {job[0]} seed={job[1]} "
+                    f"[bench]   stress {job[0]} seed={job[1]}{tag} "
                     f"n={row['n_test']} cov={cov:.3f}",
                     flush=True,
                 )
@@ -219,12 +252,15 @@ def measure_stress(
     raw = pd.DataFrame(rows)
     agg_rows: list[dict[str, object]] = []
     for scenario in SCENARIO_ORDER:
-        part = raw[raw["scenario"] == scenario]
+        part = raw[(raw["scenario"] == scenario) & raw["robust_train"].astype(bool)]
         n_mean = float(part["n_test"].mean()) if len(part) else 0.0
         n_total = int(part["n_test"].sum()) if len(part) else 0
         k_total = int(part["n_covered_truth"].sum()) if len(part) else 0
         insufficient = n_mean < MIN_COVERAGE_N or n_total < MIN_COVERAGE_N
         cov_vals = part["coverage_vs_truth"].astype(float)
+        print_cov = (
+            float(part["coverage_vs_prints"].astype(float).mean()) if len(part) else float("nan")
+        )
         if insufficient:
             cov_mean = float("nan")
             cov_sd = float("nan")
@@ -245,6 +281,7 @@ def measure_stress(
                 "n_test_total": n_total,
                 "coverage_mean": cov_mean,
                 "coverage_sd": cov_sd,
+                "coverage_vs_prints_mean": print_cov,
                 "wilson_lo": wilson_lo,
                 "wilson_hi": wilson_hi,
                 "width_bps_mean": float(part["mean_width_bps"].mean()),
@@ -254,11 +291,37 @@ def measure_stress(
                 "status": status,
             }
         )
+
+    adv = _adversarial_compare(raw)
+
+    cold_diag: dict[str, object] = {}
+    if world is not None:
+        try:
+            from yubi_valuation.eval.cold_start_diagnostic import (
+                diagnostic_to_dict,
+                run_cold_start_leave_isin_diagnostic,
+            )
+
+            pre = world.frame[world.frame["fold"].isin(("train", "calibration"))].copy()
+            diag = run_cold_start_leave_isin_diagnostic(pre, world.bundle.split)
+            cold_diag = diagnostic_to_dict(diag)
+            print(
+                f"[bench]   cold-start leave-ISIN PRE-TEST: "
+                f"without={diag.coverage_without:.3f} with={diag.coverage_with:.3f}",
+                flush=True,
+            )
+        except Exception as exc:  # noqa: BLE001 — diagnostic is report-only
+            cold_diag = {"error": str(exc)}
+            print(f"[bench]   cold-start diagnostic skipped: {exc}", flush=True)
+
     return StressBenchResult(
         table=pd.DataFrame(agg_rows),
         n_bonds=n_bonds,
         n_days=n_days,
         seeds=seeds,
+        adversarial_compare=adv,
+        cold_start_diagnostic=cold_diag,
+        nominal_coverage=1.0 - DEFAULT_ALPHA,
     )
 
 
@@ -436,7 +499,11 @@ def run_all_measurements(
     print(f"[bench] batch throughput {batch_sizes}...", flush=True)
     throughput = measure_batch_throughput(world, sizes=batch_sizes)
     print("[bench] stress suite (SYNTHETIC, multi-seed)...", flush=True)
-    stress = measure_stress(seeds=stress_seeds if not stress_quick else (0,), quick=stress_quick)
+    stress = measure_stress(
+        seeds=stress_seeds if not stress_quick else (0,),
+        quick=stress_quick,
+        world=world,
+    )
     print("[bench] scale breakdown at 4k / 40k...", flush=True)
     scale = measure_scale_breakdown(world)
     return BenchMeasurements(

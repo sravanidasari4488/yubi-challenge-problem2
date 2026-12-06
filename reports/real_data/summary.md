@@ -50,3 +50,43 @@ Challenge window used here: **2026-10-21** to **2026-12-04**.
 | 0.80 | 0.792 | 1.530 | 2.330 | 0.1165 | 1165.0 |
 | 0.90 | 0.902 | 2.153 | 3.057 | 0.0764 | 1165.0 |
 | 0.95 | 0.949 | 2.859 | 4.085 | 0.0511 | 1165.0 |
+
+## Paired bootstrap — pre-test origins (MAE model − B1)
+
+| staleness_bucket | n | n_isins | mae_bps_GBM_anchored | mae_bps_B1 | diff_bps | ci95_lo | ci95_hi | verdict | cluster_ci95_lo | cluster_ci95_hi | cluster_verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1d | 4168 | 1024 | 38.4 | 41.4 | -3.0 | -4.2 | -1.8 | GBM_anchored better | -4.2 | -1.9 | GBM_anchored better |
+| 2_3d | 2181 | 935 | 40.6 | 43.6 | -3.0 | -4.9 | -1.1 | GBM_anchored better | -4.8 | -1.2 | GBM_anchored better |
+| 4_10d | 763 | 597 | 57.7 | 50.7 | 7.0 | 3.5 | 10.5 | B1 better | 3.3 | 10.6 | B1 better |
+| 10plus | 368 | 365 | 55.6 | 47.1 | 8.4 | 3.8 | 12.8 | B1 better | 3.5 | 13.1 | B1 better |
+| never | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| ALL | 7480 | 1487 | 41.8 | 43.3 | -1.4 | -2.4 | -0.5 | GBM_anchored better | -2.4 | -0.5 | GBM_anchored better |
+
+## Paired bootstrap — TEST (MAE model − B1)
+
+| staleness_bucket | n | n_isins | mae_bps_GBM_anchored | mae_bps_B1 | diff_bps | ci95_lo | ci95_hi | verdict | cluster_ci95_lo | cluster_ci95_hi | cluster_verdict |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1d | 2449 | 847 | 39.7 | 44.1 | -4.4 | -5.9 | -2.8 | GBM_anchored better | -6.1 | -2.7 | GBM_anchored better |
+| 2_3d | 813 | 739 | 40.1 | 43.4 | -3.3 | -6.2 | -0.7 | GBM_anchored better | -6.2 | -0.5 | GBM_anchored better |
+| 4_10d | 354 | 349 | 50.6 | 54.9 | -4.3 | -10.0 | 1.2 | not significant | -9.7 | 1.0 | not significant |
+| 10plus | 163 | 163 | 54.2 | 49.3 | 5.0 | -1.9 | 11.0 | not significant | -2.3 | 11.4 | not significant |
+| never | 0 | 0 | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a | n/a |
+| ALL | 3779 | 1222 | 41.4 | 45.2 | -3.7 | -5.1 | -2.5 | GBM_anchored better | -5.1 | -2.5 | GBM_anchored better |
+
+## COLD-START calibration curve (static Mondrian)
+
+| nominal | coverage | mean_width_pct | winkler | pinball | n |
+| --- | --- | --- | --- | --- | --- |
+| 0.50 | 0.381 | 0.818 | 2.162 | 0.2703 | 796.0 |
+| 0.80 | 0.721 | 1.645 | 3.355 | 0.1677 | 796.0 |
+| 0.90 | 0.832 | 2.234 | 4.512 | 0.1128 | 796.0 |
+| 0.95 | 0.913 | 2.905 | 6.003 | 0.0750 | 796.0 |
+
+## Cold-start coverage verdict
+
+* stale / `reconciled_only` (n=776): 0.884, -1.6 points from target: **on target**.
+* stale / `all_supported` (n=1165): 0.903, 0.3 points from target: **on target**.
+* cold_start / `reconciled_only` (n=529): 0.864, -3.6 points from target: **UNDER-COVERS (intervals too narrow)**.
+* cold_start / `all_supported` (n=796): 0.851, -4.9 points from target: **UNDER-COVERS (intervals too narrow)**.
+
+The cold-start intervals are too narrow and this run does not fix it. Likely cause (untested hypothesis, not verified): the bonds used to calibrate the cold-start model were also in its training rows (on earlier days), while the TEST cold-start bonds were never seen, so calibration residuals understate TEST residuals. Calibrating on a second set of bonds held out of training would test that explanation.

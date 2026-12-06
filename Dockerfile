@@ -10,8 +10,10 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # LightGBM's wheel links against the system OpenMP runtime, which the slim image omits.
+# Do not pin libgomp1's Debian patch version: mirrors drop old revisions and break
+# rebuilds. Reproducibility comes from the digest-pinned base image and hash-locked pip.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends libgomp1=12.2.0-14+deb12u1 \
+    && apt-get install --yes --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
 # Dependencies first so this layer is cached until the lock file changes.

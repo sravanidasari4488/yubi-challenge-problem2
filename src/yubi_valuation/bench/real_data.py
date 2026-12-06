@@ -92,6 +92,48 @@ def _parse_table_after(text: str, heading: str) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _extract_bootstrap_after(text: str, marker: str) -> pd.DataFrame:
+    """Table immediately after a paired-bootstrap prose marker."""
+    idx = text.find(marker)
+    if idx < 0:
+        return pd.DataFrame()
+    lines = text[idx:].splitlines()
+    table_lines: list[str] = []
+    started = False
+    for line in lines:
+        if line.startswith("|"):
+            started = True
+            table_lines.append(line)
+            continue
+        if started:
+            break
+    if len(table_lines) < 3:
+        return pd.DataFrame()
+    header = [c.strip() for c in table_lines[0].strip("|").split("|")]
+    rows = []
+    for line in table_lines[2:]:
+        cells = [c.strip() for c in line.strip("|").split("|")]
+        if len(cells) != len(header):
+            continue
+        rows.append(dict(zip(header, cells, strict=True)))
+    return pd.DataFrame(rows)
+
+
+def _cold_start_coverage_verdict(text: str) -> str:
+    """Pull the cold-start under-coverage paragraph from the coverage check section."""
+    marker = "### Coverage check at 90%"
+    idx = text.find(marker)
+    if idx < 0:
+        return ""
+    chunk = text[idx:]
+    lines = []
+    for line in chunk.splitlines()[1:]:
+        if line.startswith("## "):
+            break
+        lines.append(line)
+    return "\n".join(lines).strip()
+
+
 def extract_metrics_from_model_report(report: Path) -> dict[str, object]:
     """Machine-readable subset of the committed real-data model report."""
     text = report.read_text(encoding="utf-8")
@@ -108,10 +150,21 @@ def extract_metrics_from_model_report(report: Path) -> dict[str, object]:
         else pd.DataFrame()
     )
     cal_stale = _parse_table_after(text, "### STALE — coverage by nominal level (`all_supported`)")
+    cal_cold = _parse_table_after(
+        text, "### COLD-START — coverage by nominal level (`all_supported`)"
+    )
+    boot_pre = _extract_bootstrap_after(
+        text, "Paired bootstrap, pre-test origins:"
+    )
+    boot_test = _extract_bootstrap_after(text, "Paired bootstrap, TEST:")
     return {
         "stale_all_supported": stale_tbl.to_dict(orient="records"),
         "cold_start_all_supported": cold_tbl.to_dict(orient="records"),
         "stale_calibration_curve": cal_stale.to_dict(orient="records"),
+        "cold_start_calibration_curve": cal_cold.to_dict(orient="records"),
+        "paired_bootstrap_pretest": boot_pre.to_dict(orient="records"),
+        "paired_bootstrap_test": boot_test.to_dict(orient="records"),
+        "cold_start_coverage_verdict": _cold_start_coverage_verdict(text),
     }
 
 
@@ -174,6 +227,45 @@ def render_real_data_summary(meta: RealDataMeta, metrics: dict[str, object]) -> 
         lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
         for row in cal:
             lines.append("| " + " | ".join(str(row.get(h, "")) for h in headers) + " |")
+
+    def _emit_table(title: str, key: str) -> None:
+        lines.append("")
+        lines.append(f"## {title}")
+        lines.append("")
+        rows = metrics.get(key) or []
+        if isinstance(rows, list) and rows:
+            headers = list(rows[0].keys())
+            lines.append("| " + " | ".join(headers) + " |")
+            lines.append("| " + " | ".join(["---"] * len(headers)) + " |")
+            for row in rows:
+                lines.append("| " + " | ".join(str(row.get(h, "")) for h in headers) + " |")
+        else:
+            lines.append("_Not available in source report._")
+
+    _emit_table(
+        "Paired bootstrap — pre-test origins (MAE model − B1)",
+        "paired_bootstrap_pretest",
+    )
+    _emit_table(
+        "Paired bootstrap — TEST (MAE model − B1)",
+        "paired_bootstrap_test",
+    )
+    _emit_table(
+        "COLD-START calibration curve (static Mondrian)",
+        "cold_start_calibration_curve",
+    )
+
+    lines += ["", "## Cold-start coverage verdict", ""]
+    verdict = metrics.get("cold_start_coverage_verdict") or ""
+    if isinstance(verdict, str) and verdict.strip():
+        # The cause below was never tested; label it as a hypothesis.
+        lines.append(
+            verdict.strip().replace(
+                "Likely cause:", "Likely cause (untested hypothesis, not verified):"
+            )
+        )
+    else:
+        lines.append("_Not available in source report._")
     lines.append("")
     return "\n".join(lines)
 

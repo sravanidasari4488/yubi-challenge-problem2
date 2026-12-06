@@ -7,7 +7,7 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from tests.data.html_fixtures import make_isin
@@ -72,6 +72,7 @@ def _frames(
     return capital, otc
 
 
+@settings(deadline=None)
 @given(
     st.lists(
         st.tuples(

@@ -82,5 +82,6 @@ def test_suite_and_markdown_render() -> None:
     )
     assert len(results) == 3
     md = render_stress_markdown(results)
-    assert "Coverage vs **truth**" in md
+    assert "benchmarks.md" in md
+    assert "90%" in md
     assert "| baseline |" in md

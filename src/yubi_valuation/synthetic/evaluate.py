@@ -18,10 +18,19 @@ from yubi_valuation.eval.regimes import REGIME_STALE
 from yubi_valuation.eval.rolling_origin import SelectedDesign
 from yubi_valuation.models.baselines import fit_matrix, predict_b1, predict_b3
 from yubi_valuation.models.gbm import GBMConfig
+from yubi_valuation.synthetic.robust import (
+    apply_sigma_floor,
+    robust_sigma_floor_pct,
+    winsorise_targets_by_peer,
+)
 from yubi_valuation.uncertainty.adaptive import DEFAULT_GAMMA, apply_aci_path, init_aci
+from yubi_valuation.uncertainty.conformal import normalised_scores
 from yubi_valuation.uncertainty.diagnostics import empirical_coverage, mean_width
-from yubi_valuation.uncertainty.mondrian import mondrian_key
+from yubi_valuation.uncertainty.mondrian import fit_mondrian, mondrian_key
 from yubi_valuation.uncertainty.rolling import DEFAULT_WINDOW
+
+# Cap normalised conformal scores so a near-zero sigma cannot dominate quantiles.
+_MAX_NORMALISED_SCORE = 20.0
 
 # Lean residual-GBM for stress worlds (same architecture, fewer trees).
 _STRESS_DESIGN = SelectedDesign(
@@ -61,6 +70,7 @@ class TruthEvalResult:
     day_coverage: pd.DataFrame
     notes: tuple[str, ...]
     alpha_path: tuple[float, ...]
+    robust_train: bool
 
 
 def evaluate_against_truth(
@@ -72,8 +82,19 @@ def evaluate_against_truth(
     alpha: float = 0.10,
     gamma: float = 0.1,
     min_group_size: int = 20,
+    robust_train: bool = True,
 ) -> TruthEvalResult:
-    """Walk-forward fit on TRAIN/CAL, ACI on TEST, score vs ``true_fair_yield_pct``."""
+    """Walk-forward fit on TRAIN/CAL, ACI on TEST, score vs ``true_fair_yield_pct``.
+
+    Nominal coverage target is ``1 - alpha`` (default 90%). Conformal scores are fit on
+    noisy prints; intervals are scored on fair yield. That print/truth gap is intentional
+    for the generator — see the stress section of ``reports/benchmarks.md``.
+
+    When ``robust_train`` is True (default), train/cal print targets are winsorised inside
+    rating x tenor peer buckets, ``sigma`` is floored by a MAD estimate, and conformal
+    scores are capped before refitting Mondrian — so adversarial fat-fingers / near-zero
+    sigma cannot explode widths. Real-data fitting is unchanged.
+    """
     if "true_fair_yield_pct" not in panel.columns:
         raise ValueError("panel must carry true_fair_yield_pct")
     frame, split = prepare_otc_panel(panel, n_test=n_test, n_calibration=n_calibration)
@@ -83,8 +104,10 @@ def evaluate_against_truth(
             "increase n_days or shrink n_test/n_calibration"
         )
 
+    pre = frame[frame["fold"].isin(("train", "calibration"))].copy()
+    if robust_train:
+        pre = winsorise_targets_by_peer(pre)
     with allow_folds("train", "calibration"):
-        pre = frame[frame["fold"].isin(("train", "calibration"))].copy()
         bundle = fit_and_calibrate(
             pre,
             split,
@@ -94,11 +117,29 @@ def evaluate_against_truth(
             min_group_size=min_group_size,
         )
     model = bundle.by_regime[REGIME_STALE]
+    sigma_floor = 0.0
+    if robust_train:
+        # Refit Mondrian on MAD-floored sigma + capped scores (stress path only).
+        cal = pre[pre["fold"] == "calibration"].copy()
+        y_cal, sig_cal = predict_yields(model, cal)
+        sigma_floor = robust_sigma_floor_pct(cal)
+        sig_cal = apply_sigma_floor(sig_cal, sigma_floor)
+        keys_cal = mondrian_key(cal["liquidity_bucket"], cal["rating_band"], cal["segment"])
+        scores = normalised_scores(cal["target_yield_pct"], y_cal, sig_cal)
+        scores = pd.Series(
+            np.minimum(np.asarray(scores, dtype=float), _MAX_NORMALISED_SCORE),
+            index=cal.index,
+        )
+        model.conformal = fit_mondrian(
+            scores, keys_cal, alpha=alpha, min_group_size=min_group_size
+        )
     test = frame[frame["fold"] == "test"].copy().sort_values("valuation_date")
     if test.empty:
         raise ValueError("empty TEST fold")
 
     y_hat, sigma = predict_yields(model, test)
+    if robust_train and sigma_floor > 0.0:
+        sigma = apply_sigma_floor(sigma, sigma_floor)
     keys = mondrian_key(test["liquidity_bucket"], test["rating_band"], test["segment"])
     lo, hi, state = apply_aci_path(
         model.conformal,
@@ -150,13 +191,25 @@ def evaluate_against_truth(
         )
     day_coverage = pd.DataFrame(day_rows)
 
-    notes: list[str] = []
+    notes: list[str] = [
+        f"nominal coverage target={1.0 - alpha:.2f} (alpha={alpha:.2f})",
+        "conformal calibrated on prints; scored vs fair yield",
+    ]
+    if robust_train:
+        notes.append(
+            "robust_train: peer winsorise + MAD sigma floor + capped conformal scores"
+        )
+    else:
+        notes.append("brittle_train: no peer winsorise / no robust scale")
     if not np.isfinite(cov_truth):
         notes.append("coverage undefined (no finite intervals)")
     if share_inf > 0.05:
-        notes.append(f"{share_inf:.0%} of intervals were infinite (ACI alpha_t ≤ 0)")
+        notes.append(f"{share_inf:.0%} of intervals were infinite (ACI alpha_t <= 0)")
     if cov_truth < 1.0 - alpha - 0.15:
-        notes.append(f"coverage vs truth {cov_truth:.2f} well below nominal {1.0 - alpha:.2f}")
+        notes.append(
+            f"coverage vs truth {cov_truth:.2f} below nominal {1.0 - alpha:.2f} "
+            f"(print coverage {cov_prints:.2f}; expected print/truth gap)"
+        )
 
     return TruthEvalResult(
         scenario=scenario,
@@ -174,4 +227,5 @@ def evaluate_against_truth(
         day_coverage=day_coverage,
         notes=tuple(notes),
         alpha_path=tuple(float(h["alpha_used"]) for h in state.history),
+        robust_train=robust_train,
     )

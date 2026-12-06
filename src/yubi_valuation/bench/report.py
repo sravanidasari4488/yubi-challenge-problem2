@@ -18,6 +18,7 @@ from yubi_valuation.bench.real_data import (
     load_committed_real_data,
 )
 from yubi_valuation.bench.world import BENCH_SEED, BenchWorld, build_bench_world
+from yubi_valuation.synthetic.stress import BENCH_SEEDS
 
 DEFAULT_REPORT = Path("reports/benchmarks.md")
 
@@ -184,6 +185,9 @@ def render_markdown(
         f"(cycled over {len(world.isins)} ISINs, as_of="
         f"{world.as_of.date().isoformat()}).",
         "",
+        f"Single-valuation latency was measured in the {env.n_bonds}-bond synthetic "
+        "world, not on the 4,088-bond real universe.",
+        "",
         f"![latency]({figures['latency'].name})",
         "",
     ]
@@ -199,6 +203,9 @@ def render_markdown(
     lines += [
         "",
         "## SYNTHETIC BENCHMARK — batch throughput",
+        "",
+        "Timings vary between runs on this laptop (4k-14k valuations/s at batch "
+        "100,000 across runs; the other benchmarks ran under contention).",
         "",
         f"![throughput]({figures['throughput'].name})",
         "",
@@ -220,16 +227,42 @@ def render_markdown(
     headers = ["source", "batch_size", "seconds", "valuations/s"] + (["note"] if has_notes else [])
     lines += _md_table(headers, thr_rows)
 
+    nominal = float(meas.stress.nominal_coverage)
+    _ok = meas.stress.table[meas.stress.table["status"] == "ok"]
+    pr_lo = float(_ok["coverage_vs_prints_mean"].min())
+    pr_hi = float(_ok["coverage_vs_prints_mean"].max())
+    tr_lo = float(_ok["coverage_mean"].min())
+    tr_hi = float(_ok["coverage_mean"].max())
     lines += [
         "",
         "## SYNTHETIC BENCHMARK — stress-suite coverage",
         "",
         f"Universe: **{meas.stress.n_bonds} bonds x {meas.stress.n_days} trading days**, "
-        f"seeds `{list(meas.stress.seeds)}`. "
+        f"seeds `{list(meas.stress.seeds)}` "
+        f"(seed count **{len(meas.stress.seeds)}**, `BENCH_SEEDS`; "
+        "five seeds exceeded ~10 minutes here, so the published bench uses three). "
+        f"**Nominal level: {nominal:.0%}** (alpha={1.0 - nominal:.2f}). "
         "Coverage is mean ± sd across seeds; Wilson 95% CI pools covered counts. "
         f"Scenarios with mean n_test < 100 are labelled **insufficient sample** "
         "(no coverage claim). Tiny-sample accuracy/calibration tables (n<30) are "
-        "intentionally omitted from the SYNTHETIC bench.",
+        "intentionally omitted from the SYNTHETIC bench. "
+        "This section is the single stress source.",
+        "",
+        "### Why coverage vs truth sits below the 90% target",
+        "",
+        f"Observed coverage: vs **prints** {pr_lo:.1%}-{pr_hi:.1%} (above the "
+        f"{nominal:.0%} nominal level, i.e. conservative); vs **truth** "
+        f"{tr_lo:.1%}-{tr_hi:.1%} (below nominal). Neither equals {nominal:.0%}, "
+        "in every scenario including `baseline`. Intervals are fit on noisy observed "
+        "prints (`target_yield_pct`) and scored on the generator's known fair yield "
+        "(`true_fair_yield_pct`).",
+        "",
+        "**The cause is not verified.** Leading hypothesis (untested): prints contain "
+        "a persistent bond-specific liquidity premium that `true_fair_yield_pct` "
+        "excludes, so the model sits closer to prints than to truth. That would "
+        "over-cover prints and under-cover truth. A test would regenerate the world "
+        "with the premium set to zero and check whether both coverages converge "
+        "on nominal; that has not been run.",
         "",
         f"![stress]({figures['stress'].name})",
         "",
@@ -244,6 +277,7 @@ def render_markdown(
             cov_cell = f"{_fmt(float(r.coverage_mean), 3)} ± {_fmt(float(r.coverage_sd), 3)}"
             wilson_cell = f"[{_fmt(float(r.wilson_lo), 3)}, {_fmt(float(r.wilson_hi), 3)}]"
             sd_cell = _fmt(float(r.coverage_sd), 3)
+        print_cov = getattr(r, "coverage_vs_prints_mean", float("nan"))
         st_rows.append(
             [
                 "SYNTHETIC",
@@ -251,6 +285,7 @@ def render_markdown(
                 _fmt(float(r.n_test_mean), 0),
                 cov_cell,
                 sd_cell,
+                _fmt(float(print_cov), 3) if print_cov == print_cov else "-",
                 wilson_cell,
                 _fmt(float(r.width_bps_mean), 1),
                 _fmt(float(r.model_mae_bps_mean), 1),
@@ -264,8 +299,9 @@ def render_markdown(
             "source",
             "scenario",
             "n_test_mean",
-            "coverage_mean±sd",
+            "cov_vs_truth±sd",
             "coverage_sd",
+            "cov_vs_prints",
             "wilson_95",
             "width_bps",
             "model_MAE_bps",
@@ -275,6 +311,48 @@ def render_markdown(
         ],
         st_rows,
     )
+
+    adv = meas.stress.adversarial_compare
+    if not adv.empty:
+        lines += [
+            "",
+            "### Adversarial robustness (before / after)",
+            "",
+            "Fat-finger and wash-trade contamination hits TRAIN only. "
+            f"Before and after use the same seeds `{list(meas.stress.seeds)}`. "
+            "**before** = raw prints. **after** = peer-bucket winsorise of train/cal "
+            "targets, MAD sigma floor, and capped conformal scores (synthetic stress "
+            "path only; real-data point model / conformal method unchanged).",
+            "",
+        ]
+        adv_rows = [
+            [
+                str(r.mode),
+                str(int(r.n_test)),
+                _fmt(float(r.coverage_vs_truth), 3),
+                _fmt(float(r.coverage_vs_prints), 3),
+                _fmt(float(r.width_bps), 1),
+                _fmt(float(r.mae_vs_truth_bps), 1),
+            ]
+            for r in adv.itertuples()
+        ]
+        lines += _md_table(
+            ["mode", "n_test", "cov_vs_truth", "cov_vs_prints", "width_bps", "MAE_truth_bps"],
+            adv_rows,
+        )
+
+    n_cold = int(meas.stress.cold_start_diagnostic.get("n_score", 0) or 0)
+    lines += [
+        "",
+        "### Cold-start leave-ISIN diagnostic: not reported here",
+        "",
+        "The SYNTHETIC bench does not report a cold-start coverage verdict. The "
+        f"leave-ISIN diagnostic scored n={n_cold} row(s) on the {env.n_bonds}-bond "
+        f"latency world: **insufficient sample (n={n_cold})**, no coverage claim and "
+        "no verdict. The REAL-DATA cold-start result is in "
+        "`reports/real_data/summary.md`.",
+        "",
+    ]
 
     lines += [
         "",
@@ -332,7 +410,7 @@ def run_benchmark(
         world = build_bench_world(seed=seed)
         batch_sizes = (1, 100, 10_000, 100_000)
         stress_quick = False
-        stress_seeds = (0, 1, 2, 3, 4)
+        stress_seeds = BENCH_SEEDS
 
     env = collect_env(
         seed=seed,
