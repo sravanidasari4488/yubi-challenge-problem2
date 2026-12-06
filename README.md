@@ -14,18 +14,18 @@ make bench          # SYNTHETIC benches + quotes committed REAL-DATA
 make lint           # ruff + mypy
 ```
 
-**Live desk (sample data only, no NSDL secrets):** https://yubi-illiquid-desk.onrender.com
+**Live desk:** https://yubi-illiquid-desk.onrender.com (runs on the committed five-day NSDL sample; it makes no live NSDL calls).
 
-The free-tier Render service may take about a minute to wake on first load after idle.
+The free-tier Render service may take about a minute to wake on first load after idle. The Model Health page runs a synthetic stress suite on first open and can take a few minutes on the free tier; it is cached afterwards.
 
 Requires GNU Make, Python 3.11, and Docker for `make run`.
 
 **Measured `make run` wall clock** (12th Gen Intel Core i5-1235U, Docker Desktop,
 warm image layers, container `--network none`): **8.1 s**. Demo internals inside the
 container ≈ 4.9 s (load 0.7 s + fit 2.1 s + stratified value 0.9 s). Budget: under 3
-minutes on a laptop with no network during the container run. A cold first
-`docker build` additionally needs the digest-pinned base image already present locally
-(no registry pull at run time).
+minutes on a laptop with no network during the container run. The one-off `docker build`
+needs network once (it pulls the digest-pinned base image and installs hash-locked wheels);
+`docker run` itself uses `--network none`.
 
 The full test suite (`make test`) takes about **4 minutes** on an idle laptop (250 s
 measured; up to about 7 minutes when other jobs are running); `make run` takes seconds.
@@ -92,7 +92,7 @@ python -m yubi_valuation run --data data/sample --out data/processed/sample
 - **Primary:** NSDL Trade Repository daily `.xls` reports (secondary trades + primary
   issuance), **21 Oct 2026 – 4 Dec 2026** (~31 files, ~4,088 traded bonds). Not shipped
   in git — place files in `data/raw/` (see challenge organisers / NSDL portal).
-- **Sample:** `data/sample/` is the last five report dates, committed for offline `make run`.
+- **Sample:** `data/sample/` is a real five-day slice of the public NSDL reports (the last five report dates), committed so `make run` and `make app` work offline and reviewers can reproduce the demo.
 - **Limits:** short history (~31 trading days); ~half of bonds lack a rating; OTC yields are
   noisy; many bonds trade on only 1–2 days; capital-market rows are not the OTC evaluation
   target. REAL-DATA metrics live in `reports/real_data/` and are quoted by `make bench`,
@@ -136,4 +136,5 @@ need not re-run the multi-minute design search; and a faster single-ISIN peer in
 ## Submission
 
 `SUBMISSION.md` is the eight-section write-up (≤800 words). AI mistakes found while
-building are logged in `docs/ai_audit_notes.md`.
+building are logged in `docs/ai_audit_notes.md`. `.cursor/rules/` holds the project brief
+given to the Cursor agent.
